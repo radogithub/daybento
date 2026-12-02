@@ -1,0 +1,975 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActiveTimer,
+  AppSettings,
+  BentoBlock,
+  BentoStateSnapshot,
+  BlockFlavor,
+  BlockSize,
+  CapacityPreset,
+  DayBox,
+  MealTemplate,
+  PantryItem,
+  ProState,
+  ThemeId,
+  THEME_META,
+} from '../types/bento';
+import { loadSnapshot, requestPersistentStorage, saveSnapshot } from './db';
+import { getTodayKey, getWeekKey, toDateKey } from '../utils/time';
+import { soundEngine } from '../utils/sound';
+import { burstConfetti } from '../utils/confetti';
+
+function uid(): string {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export const BUILT_IN_TEMPLATES: MealTemplate[] = [
+  {
+    id: 'tpl-maker-morning',
+    name: 'Maker Day',
+    description: 'Deep build blocks + crisp admin cleanup',
+    capacityMinutes: 360,
+    isBuiltIn: true,
+    blocks: [
+      { title: 'Deep Build Sprint', minutes: 90, flavor: 'deep' },
+      { title: 'Coffee & Walk', minutes: 15, flavor: 'recharge' },
+      { title: 'Ship Core Feature', minutes: 60, flavor: 'deep' },
+      { title: 'Inbox & Quick Replies', minutes: 30, flavor: 'admin' },
+      { title: 'Design & Polish', minutes: 60, flavor: 'creative' },
+    ],
+  },
+  {
+    id: 'tpl-study-crunch',
+    name: 'Study Crunch',
+    description: 'Focused reading, practice & recall',
+    capacityMinutes: 240,
+    isBuiltIn: true,
+    blocks: [
+      { title: 'Core Reading / Lecture', minutes: 60, flavor: 'deep' },
+      { title: 'Stretch & Water', minutes: 15, flavor: 'recharge' },
+      { title: 'Practice Problems', minutes: 60, flavor: 'deep' },
+      { title: 'Flashcards & Notes', minutes: 30, flavor: 'admin' },
+    ],
+  },
+  {
+    id: 'tpl-low-battery',
+    name: 'Low-Battery Day',
+    description: 'Gentle pace for low-energy days',
+    capacityMinutes: 240,
+    isBuiltIn: true,
+    blocks: [
+      { title: 'One Easy Win', minutes: 30, flavor: 'admin' },
+      { title: 'Mindful Walk Outside', minutes: 30, flavor: 'recharge' },
+      { title: 'Light Creative Exploration', minutes: 60, flavor: 'creative' },
+      { title: 'Tidy Workspace', minutes: 15, flavor: 'admin' },
+    ],
+  },
+];
+
+function createDefaultSnapshot(): BentoStateSnapshot {
+  const today = getTodayKey();
+  return {
+    version: 1,
+    days: {
+      [today]: {
+        date: today,
+        capacityMinutes: 360,
+        blocks: [],
+      },
+    },
+    pantry: [],
+    templates: [],
+    settings: {
+      theme: 'warm-paper',
+      soundEnabled: true,
+      defaultCapacity: 360,
+    },
+    pro: {
+      unlocked: false,
+    },
+    activeTimer: null,
+    lastActiveDate: today,
+  };
+}
+
+function performRollover(state: BentoStateSnapshot): BentoStateSnapshot {
+  const today = getTodayKey();
+  const nextDays: Record<string, DayBox> = {};
+  const rolledPantry: PantryItem[] = [];
+
+  for (const [dateKey, day] of Object.entries(state.days)) {
+    if (dateKey < today) {
+      const sealedOnly = day.blocks.filter((b) => b.sealed);
+      const unsealed = day.blocks.filter((b) => !b.sealed);
+      for (const b of unsealed) {
+        rolledPantry.push({
+          id: uid(),
+          title: b.title,
+          minutes: b.minutes,
+          flavor: b.flavor,
+          bouncedCount: b.bouncedCount + 1,
+          createdAt: b.createdAt,
+        });
+      }
+      if (sealedOnly.length > 0) {
+        nextDays[dateKey] = { ...day, blocks: sealedOnly };
+      }
+    } else {
+      nextDays[dateKey] = day;
+    }
+  }
+
+  if (!nextDays[today]) {
+    nextDays[today] = {
+      date: today,
+      capacityMinutes: state.settings.defaultCapacity,
+      blocks: [],
+    };
+  }
+
+  // Clear stale active timer if it belonged to a rolled-over day
+  const activeTimer =
+    state.activeTimer && state.activeTimer.date === today ? state.activeTimer : null;
+
+  return {
+    ...state,
+    days: nextDays,
+    pantry: [...rolledPantry, ...state.pantry],
+    activeTimer,
+    lastActiveDate: today,
+  };
+}
+
+export interface CapacityResult {
+  ok: boolean;
+  reason?: 'full';
+}
+
+export function useBentoStore() {
+  const [state, setState] = useState<BentoStateSnapshot>(createDefaultSnapshot);
+  const [hydrated, setHydrated] = useState(false);
+  const [timerRemainingSeconds, setTimerRemainingSeconds] = useState<number>(0);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  // Hydrate from IndexedDB
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      await requestPersistentStorage();
+      const loaded = await loadSnapshot();
+      if (!mounted) return;
+      const base = loaded ?? createDefaultSnapshot();
+      const rolled = performRollover(base);
+      setState(rolled);
+      setHydrated(true);
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Persist on changes after hydration
+  useEffect(() => {
+    if (!hydrated) return;
+    void saveSnapshot(state);
+  }, [state, hydrated]);
+
+  // Sync theme & sound engine
+  useEffect(() => {
+    soundEngine.setEnabled(state.settings.soundEnabled);
+    const theme = state.settings.theme;
+    document.documentElement.setAttribute('data-theme', theme);
+    const meta = document.getElementById('theme-color-meta');
+    if (meta) {
+      meta.setAttribute('content', THEME_META[theme].themeColor);
+    }
+  }, [state.settings.soundEnabled, state.settings.theme]);
+
+  // Rollover check when tab returns to foreground
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        const today = getTodayKey();
+        if (stateRef.current.lastActiveDate !== today) {
+          setState((prev) => performRollover(prev));
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+
+  const todayKey = getTodayKey();
+  const todayBox: DayBox = state.days[todayKey] ?? {
+    date: todayKey,
+    capacityMinutes: state.settings.defaultCapacity,
+    blocks: [],
+  };
+
+  const packedMinutes = useMemo(
+    () => todayBox.blocks.reduce((sum, b) => sum + b.minutes, 0),
+    [todayBox.blocks]
+  );
+
+  const sealedMinutes = useMemo(
+    () => todayBox.blocks.filter((b) => b.sealed).reduce((sum, b) => sum + b.minutes, 0),
+    [todayBox.blocks]
+  );
+
+  // Wall-clock timer loop
+  useEffect(() => {
+    const timer = state.activeTimer;
+    if (!timer) {
+      setTimerRemainingSeconds(0);
+      return;
+    }
+
+    if (timer.pausedRemainingSeconds !== null) {
+      setTimerRemainingSeconds(timer.pausedRemainingSeconds);
+      return;
+    }
+
+    const updateTick = () => {
+      if (!timer.endAt) return;
+      const secsLeft = Math.max(0, Math.ceil((timer.endAt - Date.now()) / 1000));
+      setTimerRemainingSeconds(secsLeft);
+
+      if (secsLeft <= 0) {
+        soundEngine.playTimerDone();
+        burstConfetti();
+        setState((prev) => {
+          const day = prev.days[timer.date];
+          if (!day) return { ...prev, activeTimer: null };
+          return {
+            ...prev,
+            activeTimer: null,
+            days: {
+              ...prev.days,
+              [timer.date]: {
+                ...day,
+                blocks: day.blocks.map((b) =>
+                  b.id === timer.blockId ? { ...b, sealed: true, sealedAt: Date.now() } : b
+                ),
+              },
+            },
+          };
+        });
+      }
+    };
+
+    updateTick();
+    const id = window.setInterval(updateTick, 250);
+    return () => window.clearInterval(id);
+  }, [state.activeTimer]);
+
+  // Streak & lifetime stats
+  const stats = useMemo(() => {
+    let totalSealedMinutes = 0;
+    let totalSealedBlocks = 0;
+    let totalBlocks = 0;
+
+    for (const day of Object.values(state.days)) {
+      for (const b of day.blocks) {
+        totalBlocks++;
+        if (b.sealed) {
+          totalSealedBlocks++;
+          totalSealedMinutes += b.minutes;
+        }
+      }
+    }
+
+    const hasSealedOn = (dateKey: string) => {
+      const d = state.days[dateKey];
+      return Boolean(d && d.blocks.some((b) => b.sealed));
+    };
+
+    const isRestDay = (dateKey: string) => state.settings.restShieldUsedDate === dateKey;
+
+    let streak = 0;
+    const cursor = new Date();
+    const todayHasSeal = hasSealedOn(todayKey) || isRestDay(todayKey);
+    if (!todayHasSeal) {
+      cursor.setDate(cursor.getDate() - 1);
+    }
+
+    for (let i = 0; i < 365; i++) {
+      const key = toDateKey(cursor);
+      if (hasSealedOn(key) || isRestDay(key)) {
+        streak++;
+        cursor.setDate(cursor.getDate() - 1);
+      } else {
+        break;
+      }
+    }
+
+    const currentWeekKey = getWeekKey(todayKey);
+    const restShieldAvailable = state.settings.restShieldWeekKey !== currentWeekKey;
+
+    return {
+      totalSealedMinutes,
+      totalSealedBlocks,
+      totalBlocks,
+      streak,
+      restShieldAvailable,
+      restShieldUsedToday: state.settings.restShieldUsedDate === todayKey,
+    };
+  }, [state.days, state.settings.restShieldUsedDate, state.settings.restShieldWeekKey, todayKey]);
+
+  const setCapacity = useCallback(
+    (capacityMinutes: CapacityPreset) => {
+      soundEngine.playTap();
+      setState((prev) => {
+        const day = prev.days[todayKey] ?? {
+          date: todayKey,
+          capacityMinutes: prev.settings.defaultCapacity,
+          blocks: [],
+        };
+        return {
+          ...prev,
+          settings: { ...prev.settings, defaultCapacity: capacityMinutes },
+          days: {
+            ...prev.days,
+            [todayKey]: { ...day, capacityMinutes },
+          },
+        };
+      });
+    },
+    [todayKey]
+  );
+
+  const addBlock = useCallback(
+    (title: string, minutes: BlockSize, flavor: BlockFlavor): CapacityResult => {
+      const trimmed = title.trim();
+      if (!trimmed) return { ok: false };
+
+      const currentBox = stateRef.current.days[todayKey] ?? {
+        date: todayKey,
+        capacityMinutes: stateRef.current.settings.defaultCapacity,
+        blocks: [],
+      };
+      const used = currentBox.blocks.reduce((sum, b) => sum + b.minutes, 0);
+      if (used + minutes > currentBox.capacityMinutes) {
+        soundEngine.playShake();
+        return { ok: false, reason: 'full' };
+      }
+
+      soundEngine.playPack();
+      const newBlock: BentoBlock = {
+        id: uid(),
+        title: trimmed,
+        minutes,
+        flavor,
+        sealed: false,
+        createdAt: Date.now(),
+        bouncedCount: 0,
+      };
+
+      setState((prev) => {
+        const day = prev.days[todayKey] ?? {
+          date: todayKey,
+          capacityMinutes: prev.settings.defaultCapacity,
+          blocks: [],
+        };
+        return {
+          ...prev,
+          days: {
+            ...prev.days,
+            [todayKey]: {
+              ...day,
+              blocks: [...day.blocks, newBlock],
+            },
+          },
+        };
+      });
+      return { ok: true };
+    },
+    [todayKey]
+  );
+
+  const addToPantry = useCallback((title: string, minutes: BlockSize, flavor: BlockFlavor) => {
+    const trimmed = title.trim();
+    if (!trimmed) return;
+    soundEngine.playWhoosh();
+    const item: PantryItem = {
+      id: uid(),
+      title: trimmed,
+      minutes,
+      flavor,
+      bouncedCount: 0,
+      createdAt: Date.now(),
+    };
+    setState((prev) => ({
+      ...prev,
+      pantry: [item, ...prev.pantry],
+    }));
+  }, []);
+
+  const toggleSealBlock = useCallback(
+    (blockId: string, origin?: { x: number; y: number }) => {
+      setState((prev) => {
+        const day = prev.days[todayKey];
+        if (!day) return prev;
+        const target = day.blocks.find((b) => b.id === blockId);
+        if (!target) return prev;
+
+        const nextSealed = !target.sealed;
+        if (nextSealed) {
+          soundEngine.playSeal();
+          burstConfetti(origin?.x, origin?.y);
+        } else {
+          soundEngine.playTap();
+        }
+
+        const shouldClearTimer =
+          nextSealed && prev.activeTimer?.blockId === blockId ? null : prev.activeTimer;
+
+        return {
+          ...prev,
+          activeTimer: shouldClearTimer,
+          days: {
+            ...prev.days,
+            [todayKey]: {
+              ...day,
+              blocks: day.blocks.map((b) =>
+                b.id === blockId
+                  ? { ...b, sealed: nextSealed, sealedAt: nextSealed ? Date.now() : undefined }
+                  : b
+              ),
+            },
+          },
+        };
+      });
+    },
+    [todayKey]
+  );
+
+  const updateBlock = useCallback(
+    (
+      blockId: string,
+      patch: Partial<Pick<BentoBlock, 'title' | 'minutes' | 'flavor'>>
+    ): CapacityResult => {
+      const day = stateRef.current.days[todayKey];
+      if (!day) return { ok: false };
+      const target = day.blocks.find((b) => b.id === blockId);
+      if (!target) return { ok: false };
+
+      if (patch.minutes !== undefined) {
+        const otherUsed = day.blocks
+          .filter((b) => b.id !== blockId)
+          .reduce((sum, b) => sum + b.minutes, 0);
+        if (otherUsed + patch.minutes > day.capacityMinutes) {
+          soundEngine.playShake();
+          return { ok: false, reason: 'full' };
+        }
+      }
+
+      soundEngine.playTap();
+      setState((prev) => {
+        const cur = prev.days[todayKey];
+        if (!cur) return prev;
+        return {
+          ...prev,
+          days: {
+            ...prev.days,
+            [todayKey]: {
+              ...cur,
+              blocks: cur.blocks.map((b) => (b.id === blockId ? { ...b, ...patch } : b)),
+            },
+          },
+        };
+      });
+      return { ok: true };
+    },
+    [todayKey]
+  );
+
+  const deleteBlock = useCallback(
+    (blockId: string) => {
+      soundEngine.playTap();
+      setState((prev) => {
+        const day = prev.days[todayKey];
+        if (!day) return prev;
+        return {
+          ...prev,
+          activeTimer: prev.activeTimer?.blockId === blockId ? null : prev.activeTimer,
+          days: {
+            ...prev.days,
+            [todayKey]: {
+              ...day,
+              blocks: day.blocks.filter((b) => b.id !== blockId),
+            },
+          },
+        };
+      });
+    },
+    [todayKey]
+  );
+
+  const sendToPantry = useCallback(
+    (blockId: string) => {
+      soundEngine.playWhoosh();
+      setState((prev) => {
+        const day = prev.days[todayKey];
+        if (!day) return prev;
+        const target = day.blocks.find((b) => b.id === blockId);
+        if (!target) return prev;
+        const pantryItem: PantryItem = {
+          id: uid(),
+          title: target.title,
+          minutes: target.minutes,
+          flavor: target.flavor,
+          bouncedCount: target.bouncedCount + 1,
+          createdAt: target.createdAt,
+        };
+        return {
+          ...prev,
+          activeTimer: prev.activeTimer?.blockId === blockId ? null : prev.activeTimer,
+          pantry: [pantryItem, ...prev.pantry],
+          days: {
+            ...prev.days,
+            [todayKey]: {
+              ...day,
+              blocks: day.blocks.filter((b) => b.id !== blockId),
+            },
+          },
+        };
+      });
+    },
+    [todayKey]
+  );
+
+  const packFromPantry = useCallback(
+    (pantryId: string): CapacityResult => {
+      const item = stateRef.current.pantry.find((p) => p.id === pantryId);
+      if (!item) return { ok: false };
+
+      const day = stateRef.current.days[todayKey] ?? {
+        date: todayKey,
+        capacityMinutes: stateRef.current.settings.defaultCapacity,
+        blocks: [],
+      };
+      const used = day.blocks.reduce((sum, b) => sum + b.minutes, 0);
+      if (used + item.minutes > day.capacityMinutes) {
+        soundEngine.playShake();
+        return { ok: false, reason: 'full' };
+      }
+
+      soundEngine.playPack();
+      const newBlock: BentoBlock = {
+        id: uid(),
+        title: item.title,
+        minutes: item.minutes,
+        flavor: item.flavor,
+        sealed: false,
+        createdAt: item.createdAt,
+        bouncedCount: item.bouncedCount,
+      };
+
+      setState((prev) => {
+        const curDay = prev.days[todayKey] ?? {
+          date: todayKey,
+          capacityMinutes: prev.settings.defaultCapacity,
+          blocks: [],
+        };
+        return {
+          ...prev,
+          pantry: prev.pantry.filter((p) => p.id !== pantryId),
+          days: {
+            ...prev.days,
+            [todayKey]: {
+              ...curDay,
+              blocks: [...curDay.blocks, newBlock],
+            },
+          },
+        };
+      });
+      return { ok: true };
+    },
+    [todayKey]
+  );
+
+  const deletePantryItem = useCallback((pantryId: string) => {
+    soundEngine.playTap();
+    setState((prev) => ({
+      ...prev,
+      pantry: prev.pantry.filter((p) => p.id !== pantryId),
+    }));
+  }, []);
+
+  const splitPantryItem = useCallback((pantryId: string) => {
+    soundEngine.playPack();
+    setState((prev) => {
+      const idx = prev.pantry.findIndex((p) => p.id === pantryId);
+      if (idx === -1) return prev;
+      const item = prev.pantry[idx];
+      if (item.minutes <= 15) return prev;
+
+      const splitSizes: [BlockSize, BlockSize] =
+        item.minutes === 90
+          ? [60, 30]
+          : item.minutes === 60
+            ? [30, 30]
+            : [15, 15];
+
+      const part1: PantryItem = {
+        id: uid(),
+        title: `${item.title} (Part 1)`,
+        minutes: splitSizes[0],
+        flavor: item.flavor,
+        bouncedCount: 0,
+        createdAt: Date.now(),
+      };
+      const part2: PantryItem = {
+        id: uid(),
+        title: `${item.title} (Part 2)`,
+        minutes: splitSizes[1],
+        flavor: item.flavor,
+        bouncedCount: 0,
+        createdAt: Date.now(),
+      };
+
+      const next = [...prev.pantry];
+      next.splice(idx, 1, part1, part2);
+      return { ...prev, pantry: next };
+    });
+  }, []);
+
+  const reorderBlocks = useCallback(
+    (fromId: string, toId: string) => {
+      if (fromId === toId) return;
+      soundEngine.playTap();
+      setState((prev) => {
+        const day = prev.days[todayKey];
+        if (!day) return prev;
+        const fromIdx = day.blocks.findIndex((b) => b.id === fromId);
+        const toIdx = day.blocks.findIndex((b) => b.id === toId);
+        if (fromIdx === -1 || toIdx === -1) return prev;
+
+        const next = [...day.blocks];
+        const [moved] = next.splice(fromIdx, 1);
+        next.splice(toIdx, 0, moved);
+
+        return {
+          ...prev,
+          days: {
+            ...prev.days,
+            [todayKey]: { ...day, blocks: next },
+          },
+        };
+      });
+    },
+    [todayKey]
+  );
+
+  const moveBlockStep = useCallback(
+    (blockId: string, delta: -1 | 1) => {
+      soundEngine.playTap();
+      setState((prev) => {
+        const day = prev.days[todayKey];
+        if (!day) return prev;
+        const idx = day.blocks.findIndex((b) => b.id === blockId);
+        const targetIdx = idx + delta;
+        if (idx === -1 || targetIdx < 0 || targetIdx >= day.blocks.length) return prev;
+        const next = [...day.blocks];
+        [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
+        return {
+          ...prev,
+          days: {
+            ...prev.days,
+            [todayKey]: { ...day, blocks: next },
+          },
+        };
+      });
+    },
+    [todayKey]
+  );
+
+  // Timer actions
+  const startTimer = useCallback(
+    (blockId: string) => {
+      const day = stateRef.current.days[todayKey];
+      const block = day?.blocks.find((b) => b.id === blockId);
+      if (!block || block.sealed) return;
+      soundEngine.playTap();
+      const totalSeconds = block.minutes * 60;
+      const timer: ActiveTimer = {
+        blockId,
+        date: todayKey,
+        totalSeconds,
+        endAt: Date.now() + totalSeconds * 1000,
+        pausedRemainingSeconds: null,
+      };
+      setState((prev) => ({ ...prev, activeTimer: timer }));
+    },
+    [todayKey]
+  );
+
+  const pauseTimer = useCallback(() => {
+    soundEngine.playTap();
+    setState((prev) => {
+      const t = prev.activeTimer;
+      if (!t || !t.endAt) return prev;
+      const remaining = Math.max(1, Math.ceil((t.endAt - Date.now()) / 1000));
+      return {
+        ...prev,
+        activeTimer: {
+          ...t,
+          endAt: null,
+          pausedRemainingSeconds: remaining,
+        },
+      };
+    });
+  }, []);
+
+  const resumeTimer = useCallback(() => {
+    soundEngine.playTap();
+    setState((prev) => {
+      const t = prev.activeTimer;
+      if (!t || t.pausedRemainingSeconds === null) return prev;
+      return {
+        ...prev,
+        activeTimer: {
+          ...t,
+          endAt: Date.now() + t.pausedRemainingSeconds * 1000,
+          pausedRemainingSeconds: null,
+        },
+      };
+    });
+  }, []);
+
+  const extendTimer = useCallback((extraMinutes: number) => {
+    soundEngine.playTap();
+    setState((prev) => {
+      const t = prev.activeTimer;
+      if (!t) return prev;
+      const extraSecs = extraMinutes * 60;
+      if (t.pausedRemainingSeconds !== null) {
+        return {
+          ...prev,
+          activeTimer: {
+            ...t,
+            totalSeconds: t.totalSeconds + extraSecs,
+            pausedRemainingSeconds: t.pausedRemainingSeconds + extraSecs,
+          },
+        };
+      }
+      if (t.endAt) {
+        return {
+          ...prev,
+          activeTimer: {
+            ...t,
+            totalSeconds: t.totalSeconds + extraSecs,
+            endAt: t.endAt + extraSecs * 1000,
+          },
+        };
+      }
+      return prev;
+    });
+  }, []);
+
+  const stopTimer = useCallback(() => {
+    soundEngine.playTap();
+    setState((prev) => ({ ...prev, activeTimer: null }));
+  }, []);
+
+  // Sample & Templates
+  const loadSampleBento = useCallback(() => {
+    soundEngine.playPack();
+    const sampleBlocks: BentoBlock[] = [
+      {
+        id: uid(),
+        title: 'Ship landing page hero',
+        minutes: 60,
+        flavor: 'deep',
+        sealed: false,
+        createdAt: Date.now(),
+        bouncedCount: 0,
+      },
+      {
+        id: uid(),
+        title: 'Reply to 4 client emails',
+        minutes: 30,
+        flavor: 'admin',
+        sealed: false,
+        createdAt: Date.now(),
+        bouncedCount: 0,
+      },
+      {
+        id: uid(),
+        title: 'Sketch onboarding flow',
+        minutes: 60,
+        flavor: 'creative',
+        sealed: false,
+        createdAt: Date.now(),
+        bouncedCount: 0,
+      },
+      {
+        id: uid(),
+        title: 'Tea & 15m sun walk',
+        minutes: 15,
+        flavor: 'recharge',
+        sealed: false,
+        createdAt: Date.now(),
+        bouncedCount: 0,
+      },
+    ];
+    setState((prev) => ({
+      ...prev,
+      days: {
+        ...prev.days,
+        [todayKey]: {
+          date: todayKey,
+          capacityMinutes: 360,
+          blocks: sampleBlocks,
+        },
+      },
+    }));
+  }, [todayKey]);
+
+  const applyTemplate = useCallback(
+    (template: MealTemplate) => {
+      soundEngine.playPack();
+      const blocks: BentoBlock[] = template.blocks.map((b) => ({
+        id: uid(),
+        title: b.title,
+        minutes: b.minutes,
+        flavor: b.flavor,
+        sealed: false,
+        createdAt: Date.now(),
+        bouncedCount: 0,
+      }));
+      setState((prev) => ({
+        ...prev,
+        days: {
+          ...prev.days,
+          [todayKey]: {
+            date: todayKey,
+            capacityMinutes: template.capacityMinutes,
+            blocks,
+          },
+        },
+      }));
+    },
+    [todayKey]
+  );
+
+  const saveTodayAsTemplate = useCallback(
+    (name: string) => {
+      const day = stateRef.current.days[todayKey];
+      if (!day || day.blocks.length === 0 || !name.trim()) return;
+      soundEngine.playSeal();
+      const tpl: MealTemplate = {
+        id: uid(),
+        name: name.trim(),
+        description: `${day.blocks.length} blocks • ${Math.round(day.capacityMinutes / 60)}h tray`,
+        capacityMinutes: day.capacityMinutes,
+        blocks: day.blocks.map((b) => ({
+          title: b.title,
+          minutes: b.minutes,
+          flavor: b.flavor,
+        })),
+      };
+      setState((prev) => ({
+        ...prev,
+        templates: [tpl, ...prev.templates],
+      }));
+    },
+    [todayKey]
+  );
+
+  const deleteTemplate = useCallback((templateId: string) => {
+    soundEngine.playTap();
+    setState((prev) => ({
+      ...prev,
+      templates: prev.templates.filter((t) => t.id !== templateId),
+    }));
+  }, []);
+
+  // Settings, Rest Shield, Pro & Restore
+  const updateSettings = useCallback((patch: Partial<AppSettings>) => {
+    soundEngine.playTap();
+    setState((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, ...patch },
+    }));
+  }, []);
+
+  const setTheme = useCallback((theme: ThemeId) => {
+    soundEngine.playTap();
+    setState((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, theme },
+    }));
+  }, []);
+
+  const activateRestShield = useCallback(() => {
+    const weekKey = getWeekKey(todayKey);
+    if (stateRef.current.settings.restShieldWeekKey === weekKey) return;
+    soundEngine.playSeal();
+    setState((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        restShieldWeekKey: weekKey,
+        restShieldUsedDate: todayKey,
+      },
+    }));
+  }, [todayKey]);
+
+  const unlockPro = useCallback((licenseKey: string) => {
+    soundEngine.playSeal();
+    burstConfetti();
+    const pro: ProState = {
+      unlocked: true,
+      licenseKey: licenseKey.trim(),
+      activatedAt: Date.now(),
+    };
+    setState((prev) => ({ ...prev, pro }));
+  }, []);
+
+  const restoreSnapshot = useCallback((snapshot: BentoStateSnapshot) => {
+    soundEngine.playPack();
+    setState(performRollover(snapshot));
+  }, []);
+
+  return {
+    hydrated,
+    state,
+    todayKey,
+    todayBox,
+    packedMinutes,
+    sealedMinutes,
+    timerRemainingSeconds,
+    stats,
+    setCapacity,
+    addBlock,
+    addToPantry,
+    toggleSealBlock,
+    updateBlock,
+    deleteBlock,
+    sendToPantry,
+    packFromPantry,
+    deletePantryItem,
+    splitPantryItem,
+    reorderBlocks,
+    moveBlockStep,
+    startTimer,
+    pauseTimer,
+    resumeTimer,
+    extendTimer,
+    stopTimer,
+    loadSampleBento,
+    applyTemplate,
+    saveTodayAsTemplate,
+    deleteTemplate,
+    updateSettings,
+    setTheme,
+    activateRestShield,
+    unlockPro,
+    restoreSnapshot,
+  };
+}
