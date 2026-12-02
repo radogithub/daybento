@@ -90,7 +90,7 @@ export const BentoBlock: React.FC<BentoBlockProps> = ({
         SIZE_COL_CLASS[block.minutes]
       } ${SIZE_HEIGHT_CLASS[block.minutes]} ${
         isActiveTimer ? 'ring-2 shadow-md' : 'shadow-sm hover:shadow'
-      }`}
+      } ${menuOpen ? 'z-30' : ''}`}
       style={{
         backgroundColor: block.sealed ? 'var(--surface-2)' : 'var(--surface)',
         borderColor: isActiveTimer ? flavor.color : 'var(--border)',
