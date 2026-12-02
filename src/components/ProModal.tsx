@@ -8,8 +8,8 @@ interface ProModalProps {
   onUnlock: (licenseKey: string) => void;
 }
 
-// Replace with your live Lemon Squeezy checkout URL in Phase 5
-const CHECKOUT_URL = 'https://daybento.lemonsqueezy.com';
+// Replace with your live Polar.sh checkout link in Phase 5
+const CHECKOUT_URL = 'https://polar.sh';
 
 export const ProModal: React.FC<ProModalProps> = ({
   open,

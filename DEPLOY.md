@@ -16,7 +16,9 @@ npx wrangler pages deploy dist --project-name daybento
    - **Build output directory:** `dist`
 3. Cloudflare automatically mounts `functions/api/validate-license.ts` at `/api/validate-license`.
 
-## 2. Connect Lemon Squeezy (\$0 Upfront)
-1. Create a free store on **Lemon Squeezy** and add a **\$12** product with **Generate license keys** enabled.
-2. Update `CHECKOUT_URL` in `src/components/ProModal.tsx` with your product checkout URL.
-3. *(Optional)* In Cloudflare Pages → Settings → Environment variables, set `LEMONSQUEEZY_STORE_ID` to lock validation strictly to your store ID.
+## 2. Connect Polar.sh (\$0/month Starter Plan, Merchant of Record)
+1. Create a free account & organization on **Polar.sh** (`Starter` tier is \$0/month; 5% + \$0.50 per sale, +1.5% for international non-US cards).
+   *(Alternative if Polar isn't available in your country: **Dodo Payments** or **Gumroad**.)*
+2. Create a **\$12 one-time** product (**DayBento Pro Chef Pass**) and add a **License Keys** benefit to it.
+3. Copy your Polar Checkout Link and paste it into `CHECKOUT_URL` inside `src/components/ProModal.tsx`.
+4. Copy your **Organization ID** from Polar Settings and add it in **Cloudflare Pages → Settings → Environment variables** as `POLAR_ORGANIZATION_ID`.
