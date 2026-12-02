@@ -20,16 +20,8 @@ export const onRequestPost = async (context: { request: Request; env: Env }) => 
       return Response.json({ valid: true, demo: true });
     }
 
-    const orgId = context.env.POLAR_ORGANIZATION_ID;
-    if (!orgId) {
-      return Response.json(
-        {
-          valid: false,
-          error: 'POLAR_ORGANIZATION_ID is not configured on the server yet.',
-        },
-        { status: 500 }
-      );
-    }
+    const orgId =
+      context.env.POLAR_ORGANIZATION_ID || 'ff4d1409-dfb6-408c-9e13-9fbfc8086142';
 
     const res = await fetch('https://api.polar.sh/v1/customer-portal/license-keys/validate', {
       method: 'POST',

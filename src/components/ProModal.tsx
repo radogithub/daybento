@@ -9,7 +9,7 @@ interface ProModalProps {
 }
 
 // Replace with your live Polar.sh checkout link in Phase 5
-const CHECKOUT_URL = 'https://polar.sh';
+const CHECKOUT_URL = 'https://buy.polar.sh/polar_cl_CpUH8iBRK4unQK9OvpuhmrO2ua8Y8UGOhbNhd1sn2wu';
 
 export const ProModal: React.FC<ProModalProps> = ({
   open,
