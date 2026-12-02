@@ -94,7 +94,7 @@ export const ProModal: React.FC<ProModalProps> = ({
           <div>
             <h2 className="text-lg font-extrabold">DayBento Pro Chef Pass</h2>
             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              One-time \$12 unlock • Local-first forever
+              One-time $12 unlock • Local-first forever
             </p>
           </div>
         </div>
@@ -126,7 +126,7 @@ export const ProModal: React.FC<ProModalProps> = ({
               className="flex w-full items-center justify-center gap-2 rounded-2xl py-2.5 text-xs font-bold shadow-sm transition active:scale-95"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-text)' }}
             >
-              <span>Get Pro License Key (\$12)</span>
+              <span>Get Pro License Key ($12)</span>
               <ExternalLink className="h-3.5 w-3.5" />
             </a>
 
