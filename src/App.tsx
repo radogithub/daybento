@@ -10,6 +10,8 @@ import { ActiveTimerBar } from './components/ActiveTimerBar';
 import { PantryView } from './components/PantryView';
 import { JournalView } from './components/JournalView';
 import { ProModal } from './components/ProModal';
+import { AuthModal } from './components/AuthModal';
+import { useCloudSync } from './hooks/useCloudSync';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -22,11 +24,20 @@ export function App() {
   const [overflowShake, setOverflowShake] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [proOpen, setProOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
   };
+
+  const cloudSync = useCloudSync({
+    hydrated: store.hydrated,
+    state: store.state,
+    stateRef: store.stateRef,
+    applyRemoteSnapshot: store.applyRemoteSnapshot,
+    onNotify: showToast,
+  });
 
   useEffect(() => {
     if (!toast) return;
@@ -73,12 +84,15 @@ export function App() {
         soundEnabled={store.state.settings.soundEnabled}
         theme={store.state.settings.theme}
         proUnlocked={store.state.pro.unlocked}
+        isSignedIn={Boolean(cloudSync.user)}
+        syncStatus={cloudSync.syncStatus}
         onSelectCapacity={store.setCapacity}
         onToggleSound={() =>
           store.updateSettings({ soundEnabled: !store.state.settings.soundEnabled })
         }
         onSelectTheme={store.setTheme}
         onOpenPro={() => setProOpen(true)}
+        onOpenAuth={() => setAuthOpen(true)}
       />
 
       {/* Desktop Top Segmented Nav + Main Container */}
@@ -297,6 +311,20 @@ export function App() {
           store.unlockPro(key);
           showToast('Welcome to Pro Chef! All themes & tools unlocked.');
         }}
+      />
+
+      <AuthModal
+        open={authOpen}
+        isConfigured={cloudSync.isConfigured}
+        user={cloudSync.user}
+        syncStatus={cloudSync.syncStatus}
+        lastSyncedAt={cloudSync.lastSyncedAt}
+        syncError={cloudSync.syncError}
+        onClose={() => setAuthOpen(false)}
+        onSendMagicLink={cloudSync.sendMagicLink}
+        onSignInWithGoogle={cloudSync.signInWithGoogle}
+        onSignOut={cloudSync.signOut}
+        onSyncNow={cloudSync.syncNow}
       />
     </div>
   );

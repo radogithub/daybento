@@ -936,9 +936,14 @@ export function useBentoStore() {
     setState(performRollover(snapshot));
   }, []);
 
+  const applyRemoteSnapshot = useCallback((snapshot: BentoStateSnapshot) => {
+    setState(performRollover(snapshot));
+  }, []);
+
   return {
     hydrated,
     state,
+    stateRef,
     todayKey,
     todayBox,
     packedMinutes,
@@ -971,5 +976,6 @@ export function useBentoStore() {
     activateRestShield,
     unlockPro,
     restoreSnapshot,
+    applyRemoteSnapshot,
   };
 }

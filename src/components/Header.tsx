@@ -1,7 +1,19 @@
 import React, { useState } from 'react';
-import { Crown, Flame, Palette, Volume2, VolumeX, ChevronDown, Check } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  Cloud,
+  CloudOff,
+  Crown,
+  Flame,
+  Loader2,
+  Palette,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { CAPACITY_OPTIONS, CapacityPreset, ThemeId, THEME_META } from '../types/bento';
 import { formatFriendlyDate } from '../utils/time';
+import { SyncStatus } from '../store/sync';
 
 interface HeaderProps {
   dateKey: string;
@@ -10,10 +22,13 @@ interface HeaderProps {
   soundEnabled: boolean;
   theme: ThemeId;
   proUnlocked: boolean;
+  isSignedIn: boolean;
+  syncStatus: SyncStatus;
   onSelectCapacity: (cap: CapacityPreset) => void;
   onToggleSound: () => void;
   onSelectTheme: (theme: ThemeId) => void;
   onOpenPro: () => void;
+  onOpenAuth: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -23,10 +38,13 @@ export const Header: React.FC<HeaderProps> = ({
   soundEnabled,
   theme,
   proUnlocked,
+  isSignedIn,
+  syncStatus,
   onSelectCapacity,
   onToggleSound,
   onSelectTheme,
   onOpenPro,
+  onOpenAuth,
 }) => {
   const [capOpen, setCapOpen] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
@@ -153,6 +171,53 @@ export const Header: React.FC<HeaderProps> = ({
               <Volume2 className="h-4 w-4" />
             ) : (
               <VolumeX className="h-4 w-4 opacity-50" />
+            )}
+          </button>
+
+          {/* Optional Cloud Sync / Login Button */}
+          <button
+            type="button"
+            onClick={onOpenAuth}
+            className="flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition active:scale-95"
+            style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+            aria-label={isSignedIn ? 'Cloud sync status' : 'Sign in for cloud sync'}
+            title={
+              isSignedIn
+                ? syncStatus === 'offline'
+                  ? 'Offline — saved locally'
+                  : syncStatus === 'syncing'
+                    ? 'Syncing to cloud…'
+                    : syncStatus === 'error'
+                      ? 'Sync error — click to inspect'
+                      : 'Synced to cloud'
+                : 'Optional Cloud Sync (Sign In)'
+            }
+          >
+            {!isSignedIn ? (
+              <>
+                <Cloud className="h-3.5 w-3.5 opacity-75" />
+                <span className="hidden sm:inline">Sync</span>
+              </>
+            ) : syncStatus === 'syncing' ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span className="hidden sm:inline">Syncing</span>
+              </>
+            ) : syncStatus === 'offline' ? (
+              <>
+                <CloudOff className="h-3.5 w-3.5 text-amber-500" />
+                <span className="hidden sm:inline">Offline</span>
+              </>
+            ) : syncStatus === 'error' ? (
+              <>
+                <CloudOff className="h-3.5 w-3.5 text-rose-500" />
+                <span className="hidden sm:inline">Paused</span>
+              </>
+            ) : (
+              <>
+                <Cloud className="h-3.5 w-3.5 text-emerald-500" />
+                <span className="hidden sm:inline">Synced</span>
+              </>
             )}
           </button>
 
