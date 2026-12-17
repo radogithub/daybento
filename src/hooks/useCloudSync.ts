@@ -54,6 +54,8 @@ export function useCloudSync({
   const skipNextPushRef = useRef(false);
   const pushTimerRef = useRef<number | null>(null);
   const initialSyncDoneForUserRef = useRef<string | null>(null);
+  const initialSyncCompletedRef = useRef<string | null>(null);
+  const lastSyncedLocalTimeRef = useRef<number>(0);
   const isSyncingRef = useRef(false);
 
   const updateLastSynced = useCallback((iso: string | null) => {
@@ -74,6 +76,10 @@ export function useCloudSync({
       setSyncError(null);
       try {
         const updatedAt = await pushCloudSnapshot(userId, snapshot);
+        lastSyncedLocalTimeRef.current = Math.max(
+          lastSyncedLocalTimeRef.current,
+          snapshot.localUpdatedAt ?? 0
+        );
         updateLastSynced(updatedAt);
         setSyncStatus('synced');
       } catch (err) {
@@ -127,6 +133,7 @@ export function useCloudSync({
         if (localTime > cloudTime && hasPendingSync()) {
           // This device has the most recent edits -> push to cloud
           const updatedAt = await pushCloudSnapshot(userId, local);
+          lastSyncedLocalTimeRef.current = Math.max(lastSyncedLocalTimeRef.current, localTime);
           updateLastSynced(updatedAt);
           setSyncStatus('synced');
           if (isInitial) {
@@ -140,6 +147,7 @@ export function useCloudSync({
         ) {
           // Cloud has the most recent edits -> replace local cleanly (Last-Write-Wins)
           skipNextPushRef.current = true;
+          lastSyncedLocalTimeRef.current = cloudTime;
           applyRemoteSnapshot(cloudRow.snapshot);
           updateLastSynced(cloudRow.updated_at);
           setPendingSync(false);
@@ -149,9 +157,11 @@ export function useCloudSync({
           }
         } else if (hasPendingSync()) {
           const updatedAt = await pushCloudSnapshot(userId, local);
+          lastSyncedLocalTimeRef.current = Math.max(lastSyncedLocalTimeRef.current, localTime);
           updateLastSynced(updatedAt);
           setSyncStatus('synced');
         } else {
+          lastSyncedLocalTimeRef.current = Math.max(lastSyncedLocalTimeRef.current, localTime);
           setSyncStatus('synced');
         }
       } catch (err) {
@@ -163,6 +173,9 @@ export function useCloudSync({
         }
       } finally {
         isSyncingRef.current = false;
+        if (isInitial) {
+          initialSyncCompletedRef.current = userId;
+        }
       }
     },
     [applyRemoteSnapshot, onNotify, stateRef, updateLastSynced]
@@ -194,6 +207,8 @@ export function useCloudSync({
       setUser(nextUser);
       if (!nextUser) {
         initialSyncDoneForUserRef.current = null;
+        initialSyncCompletedRef.current = null;
+        lastSyncedLocalTimeRef.current = 0;
         setSyncStatus('local-only');
         setSyncError(null);
         setPendingSync(false);
@@ -218,10 +233,15 @@ export function useCloudSync({
   // Debounced push on local state changes while signed in
   useEffect(() => {
     if (!hydrated || !user || !supabase) return;
-    if (initialSyncDoneForUserRef.current !== user.id) return;
+    if (initialSyncCompletedRef.current !== user.id) return;
 
     if (skipNextPushRef.current) {
       skipNextPushRef.current = false;
+      return;
+    }
+
+    const currentLocalTime = state.localUpdatedAt ?? 0;
+    if (currentLocalTime <= lastSyncedLocalTimeRef.current) {
       return;
     }
 
@@ -264,6 +284,10 @@ export function useCloudSync({
 
           if (!hasPendingSync() || remoteTime >= localTime) {
             skipNextPushRef.current = true;
+            lastSyncedLocalTimeRef.current = Math.max(
+              lastSyncedLocalTimeRef.current,
+              remoteTime
+            );
             applyRemoteSnapshot(row.snapshot);
             updateLastSynced(row.updated_at);
             setPendingSync(false);
