@@ -130,14 +130,37 @@ function mergeById<T extends { id: string }>(localItems: T[], remoteItems: T[]):
   return Array.from(map.values());
 }
 
+const TOMBSTONE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+
+function mergeDeletedIds(
+  localIds?: Record<string, number>,
+  remoteIds?: Record<string, number>
+): Record<string, number> {
+  const cutoff = Date.now() - TOMBSTONE_TTL_MS;
+  const merged: Record<string, number> = {};
+  for (const src of [remoteIds, localIds]) {
+    if (!src) continue;
+    for (const [id, ts] of Object.entries(src)) {
+      if (ts >= cutoff) {
+        merged[id] = Math.max(merged[id] ?? 0, ts);
+      }
+    }
+  }
+  return merged;
+}
+
 /**
  * Merges a local offline snapshot with a remote cloud snapshot without losing
- * blocks, pantry items, templates, or Pro status from either device.
+ * blocks, pantry items, templates, or Pro status from either device, while
+ * respecting deletions via tombstones.
  */
 export function mergeSnapshots(
   local: BentoStateSnapshot,
   remote: BentoStateSnapshot
 ): BentoStateSnapshot {
+  const deletedIds = mergeDeletedIds(local.deletedIds, remote.deletedIds);
+  const isDeleted = (id: string) => Boolean(deletedIds[id]);
+
   const allDates = new Set([...Object.keys(local.days), ...Object.keys(remote.days)]);
   const mergedDays: Record<string, DayBox> = {};
 
@@ -149,18 +172,32 @@ export function mergeSnapshots(
         date,
         capacityMinutes:
           lDay.blocks.length >= rDay.blocks.length ? lDay.capacityMinutes : rDay.capacityMinutes,
-        blocks: mergeBlocks(lDay.blocks, rDay.blocks),
+        blocks: mergeBlocks(lDay.blocks, rDay.blocks).filter((b) => !isDeleted(b.id)),
+        routinesApplied: Boolean(lDay.routinesApplied || rDay.routinesApplied),
       };
     } else if (lDay) {
-      mergedDays[date] = lDay;
+      mergedDays[date] = {
+        ...lDay,
+        blocks: lDay.blocks.filter((b) => !isDeleted(b.id)),
+      };
     } else if (rDay) {
-      mergedDays[date] = rDay;
+      mergedDays[date] = {
+        ...rDay,
+        blocks: rDay.blocks.filter((b) => !isDeleted(b.id)),
+      };
     }
   }
 
-  const mergedPantry = mergeById<PantryItem>(local.pantry, remote.pantry);
-  const mergedRoutines = mergeById<RoutineItem>(local.routines ?? [], remote.routines ?? []);
-  const mergedTemplates = mergeById<MealTemplate>(local.templates, remote.templates);
+  const mergedPantry = mergeById<PantryItem>(local.pantry, remote.pantry).filter(
+    (p) => !isDeleted(p.id)
+  );
+  const mergedRoutines = mergeById<RoutineItem>(
+    local.routines ?? [],
+    remote.routines ?? []
+  ).filter((r) => !isDeleted(r.id));
+  const mergedTemplates = mergeById<MealTemplate>(local.templates, remote.templates).filter(
+    (t) => !isDeleted(t.id)
+  );
 
   const pro = local.pro.unlocked
     ? local.pro
@@ -182,6 +219,7 @@ export function mergeSnapshots(
     pantry: mergedPantry,
     routines: mergedRoutines,
     templates: mergedTemplates,
+    deletedIds,
     settings,
     pro,
     activeTimer: local.activeTimer ?? remote.activeTimer,

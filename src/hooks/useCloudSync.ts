@@ -120,11 +120,11 @@ export function useCloudSync({
         }
 
         const deviceId = getDeviceId();
-        const remoteIsNewer =
-          !getLastSyncedAt() || cloudRow.updated_at > (getLastSyncedAt() ?? '');
+        const lastSynced = getLastSyncedAt();
+        const remoteIsNewer = !lastSynced || cloudRow.updated_at > lastSynced;
 
-        if (isInitial || hasPendingSync()) {
-          // Merge local + remote so neither device loses work
+        if (!lastSynced || hasPendingSync()) {
+          // First-time sign-in on this device, or local has unsynced offline changes
           const merged = mergeSnapshots(local, cloudRow.snapshot);
           skipNextPushRef.current = true;
           applyRemoteSnapshot(merged);
@@ -135,6 +135,7 @@ export function useCloudSync({
             onNotify?.('Synced with your cloud Bento.');
           }
         } else if (remoteIsNewer && cloudRow.last_device_id !== deviceId) {
+          // No local pending edits and cloud is newer: accept cloud cleanly
           skipNextPushRef.current = true;
           applyRemoteSnapshot(cloudRow.snapshot);
           updateLastSynced(cloudRow.updated_at);

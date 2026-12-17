@@ -27,6 +27,24 @@ function uid(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+const TOMBSTONE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+
+function markDeleted(
+  existing: Record<string, number> | undefined,
+  id: string
+): Record<string, number> {
+  const now = Date.now();
+  const cutoff = now - TOMBSTONE_TTL_MS;
+  const next: Record<string, number> = {};
+  if (existing) {
+    for (const [k, ts] of Object.entries(existing)) {
+      if (ts >= cutoff) next[k] = ts;
+    }
+  }
+  next[id] = now;
+  return next;
+}
+
 export const BUILT_IN_TEMPLATES: MealTemplate[] = [
   {
     id: 'tpl-maker-morning',
@@ -535,6 +553,7 @@ export function useBentoStore() {
         return {
           ...prev,
           activeTimer: prev.activeTimer?.blockId === blockId ? null : prev.activeTimer,
+          deletedIds: markDeleted(prev.deletedIds, blockId),
           days: {
             ...prev.days,
             [todayKey]: {
@@ -567,6 +586,7 @@ export function useBentoStore() {
         return {
           ...prev,
           activeTimer: prev.activeTimer?.blockId === blockId ? null : prev.activeTimer,
+          deletedIds: markDeleted(prev.deletedIds, blockId),
           pantry: [pantryItem, ...prev.pantry],
           days: {
             ...prev.days,
@@ -616,6 +636,7 @@ export function useBentoStore() {
         };
         return {
           ...prev,
+          deletedIds: markDeleted(prev.deletedIds, pantryId),
           pantry: prev.pantry.filter((p) => p.id !== pantryId),
           days: {
             ...prev.days,
@@ -635,6 +656,7 @@ export function useBentoStore() {
     soundEngine.playTap();
     setState((prev) => ({
       ...prev,
+      deletedIds: markDeleted(prev.deletedIds, pantryId),
       pantry: prev.pantry.filter((p) => p.id !== pantryId),
     }));
   }, []);
@@ -1064,6 +1086,7 @@ export function useBentoStore() {
     soundEngine.playTap();
     setState((prev) => ({
       ...prev,
+      deletedIds: markDeleted(prev.deletedIds, routineId),
       routines: (prev.routines ?? []).filter((r) => r.id !== routineId),
     }));
   }, []);

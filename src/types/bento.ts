@@ -92,6 +92,7 @@ export interface BentoStateSnapshot {
   pantry: PantryItem[];
   routines?: RoutineItem[];
   templates: MealTemplate[];
+  deletedIds?: Record<string, number>;
   settings: AppSettings;
   pro: ProState;
   activeTimer: ActiveTimer | null;
