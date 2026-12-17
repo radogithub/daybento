@@ -135,9 +135,21 @@ export function useCloudSync({
             onNotify?.('Synced with your cloud Bento.');
           }
         } else if (remoteIsNewer && cloudRow.last_device_id !== deviceId) {
-          // No local pending edits and cloud is newer: accept cloud cleanly
+          // No local pending edits and cloud is newer: accept cloud, but still
+          // guard against an older client that didn't send deletedIds.
+          const mergedDeleted = {
+            ...(stateRef.current.deletedIds ?? {}),
+            ...(cloudRow.snapshot.deletedIds ?? {}),
+          };
+          const cleaned =
+            Object.keys(mergedDeleted).length > 0
+              ? mergeSnapshots(
+                  { ...cloudRow.snapshot, deletedIds: mergedDeleted },
+                  cloudRow.snapshot
+                )
+              : cloudRow.snapshot;
           skipNextPushRef.current = true;
-          applyRemoteSnapshot(cloudRow.snapshot);
+          applyRemoteSnapshot(cleaned);
           updateLastSynced(cloudRow.updated_at);
           setSyncStatus('synced');
         } else {
@@ -254,8 +266,19 @@ export function useCloudSync({
             applyRemoteSnapshot(merged);
             void pushNow(user.id, merged);
           } else {
+            const mergedDeleted = {
+              ...(stateRef.current.deletedIds ?? {}),
+              ...(row.snapshot.deletedIds ?? {}),
+            };
+            const cleaned =
+              Object.keys(mergedDeleted).length > 0
+                ? mergeSnapshots(
+                    { ...row.snapshot, deletedIds: mergedDeleted },
+                    row.snapshot
+                  )
+                : row.snapshot;
             skipNextPushRef.current = true;
-            applyRemoteSnapshot(row.snapshot);
+            applyRemoteSnapshot(cleaned);
             updateLastSynced(row.updated_at);
             setSyncStatus('synced');
           }
