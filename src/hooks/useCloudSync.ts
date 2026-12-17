@@ -9,7 +9,6 @@ import {
   getDeviceId,
   getLastSyncedAt,
   hasPendingSync,
-  mergeSnapshots,
   pushCloudSnapshot,
   setLastSyncedAt,
   setPendingSync,
@@ -121,36 +120,36 @@ export function useCloudSync({
 
         const deviceId = getDeviceId();
         const lastSynced = getLastSyncedAt();
-        const remoteIsNewer = !lastSynced || cloudRow.updated_at > lastSynced;
+        const localTime = local.localUpdatedAt ?? 0;
+        const cloudTime =
+          cloudRow.snapshot.localUpdatedAt ?? new Date(cloudRow.updated_at).getTime();
 
-        if (!lastSynced || hasPendingSync()) {
-          // First-time sign-in on this device, or local has unsynced offline changes
-          const merged = mergeSnapshots(local, cloudRow.snapshot);
-          skipNextPushRef.current = true;
-          applyRemoteSnapshot(merged);
-          const updatedAt = await pushCloudSnapshot(userId, merged);
+        if (localTime > cloudTime && hasPendingSync()) {
+          // This device has the most recent edits -> push to cloud
+          const updatedAt = await pushCloudSnapshot(userId, local);
           updateLastSynced(updatedAt);
           setSyncStatus('synced');
           if (isInitial) {
-            onNotify?.('Synced with your cloud Bento.');
+            onNotify?.('Synced your latest edits to cloud.');
           }
-        } else if (remoteIsNewer && cloudRow.last_device_id !== deviceId) {
-          // No local pending edits and cloud is newer: accept cloud, but still
-          // guard against an older client that didn't send deletedIds.
-          const mergedDeleted = {
-            ...(stateRef.current.deletedIds ?? {}),
-            ...(cloudRow.snapshot.deletedIds ?? {}),
-          };
-          const cleaned =
-            Object.keys(mergedDeleted).length > 0
-              ? mergeSnapshots(
-                  { ...cloudRow.snapshot, deletedIds: mergedDeleted },
-                  cloudRow.snapshot
-                )
-              : cloudRow.snapshot;
+        } else if (
+          cloudTime > localTime ||
+          (!hasPendingSync() &&
+            (!lastSynced || cloudRow.updated_at > lastSynced) &&
+            cloudRow.last_device_id !== deviceId)
+        ) {
+          // Cloud has the most recent edits -> replace local cleanly (Last-Write-Wins)
           skipNextPushRef.current = true;
-          applyRemoteSnapshot(cleaned);
+          applyRemoteSnapshot(cloudRow.snapshot);
           updateLastSynced(cloudRow.updated_at);
+          setPendingSync(false);
+          setSyncStatus('synced');
+          if (isInitial) {
+            onNotify?.('Synced with your latest cloud Bento.');
+          }
+        } else if (hasPendingSync()) {
+          const updatedAt = await pushCloudSnapshot(userId, local);
+          updateLastSynced(updatedAt);
           setSyncStatus('synced');
         } else {
           setSyncStatus('synced');
@@ -260,27 +259,17 @@ export function useCloudSync({
           if (!row || !row.snapshot) return;
           if (row.last_device_id === getDeviceId()) return;
 
-          if (hasPendingSync()) {
-            const merged = mergeSnapshots(stateRef.current, row.snapshot);
+          const localTime = stateRef.current.localUpdatedAt ?? 0;
+          const remoteTime = row.snapshot.localUpdatedAt ?? new Date(row.updated_at).getTime();
+
+          if (!hasPendingSync() || remoteTime >= localTime) {
             skipNextPushRef.current = true;
-            applyRemoteSnapshot(merged);
-            void pushNow(user.id, merged);
-          } else {
-            const mergedDeleted = {
-              ...(stateRef.current.deletedIds ?? {}),
-              ...(row.snapshot.deletedIds ?? {}),
-            };
-            const cleaned =
-              Object.keys(mergedDeleted).length > 0
-                ? mergeSnapshots(
-                    { ...row.snapshot, deletedIds: mergedDeleted },
-                    row.snapshot
-                  )
-                : row.snapshot;
-            skipNextPushRef.current = true;
-            applyRemoteSnapshot(cleaned);
+            applyRemoteSnapshot(row.snapshot);
             updateLastSynced(row.updated_at);
+            setPendingSync(false);
             setSyncStatus('synced');
+          } else {
+            void pushNow(user.id, stateRef.current);
           }
         }
       )

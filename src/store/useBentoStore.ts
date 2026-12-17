@@ -110,6 +110,7 @@ function createDefaultSnapshot(): BentoStateSnapshot {
     pro: {
       unlocked: false,
     },
+    localUpdatedAt: 0,
     activeTimer: null,
     lastActiveDate: today,
   };
@@ -211,6 +212,8 @@ export function useBentoStore() {
   const [timerRemainingSeconds, setTimerRemainingSeconds] = useState<number>(0);
   const stateRef = useRef(state);
   stateRef.current = state;
+  const isRemoteApplyRef = useRef(false);
+  const hasHydratedRef = useRef(false);
 
   // Hydrate from IndexedDB
   useEffect(() => {
@@ -232,7 +235,22 @@ export function useBentoStore() {
   // Persist on changes after hydration
   useEffect(() => {
     if (!hydrated) return;
-    void saveSnapshot(state);
+    if (!hasHydratedRef.current) {
+      hasHydratedRef.current = true;
+      void saveSnapshot(state);
+      return;
+    }
+    if (isRemoteApplyRef.current) {
+      isRemoteApplyRef.current = false;
+      void saveSnapshot(state);
+      return;
+    }
+    const stamped: BentoStateSnapshot = {
+      ...state,
+      localUpdatedAt: Date.now(),
+    };
+    stateRef.current = stamped;
+    void saveSnapshot(stamped);
   }, [state, hydrated]);
 
   // Sync theme & sound engine
@@ -998,6 +1016,7 @@ export function useBentoStore() {
   }, []);
 
   const applyRemoteSnapshot = useCallback((snapshot: BentoStateSnapshot) => {
+    isRemoteApplyRef.current = true;
     setState(performRollover(snapshot));
   }, []);
 
