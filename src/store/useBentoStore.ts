@@ -207,13 +207,19 @@ export interface CapacityResult {
 }
 
 export function useBentoStore() {
-  const [state, setState] = useState<BentoStateSnapshot>(createDefaultSnapshot);
+  const [state, rawSetState] = useState<BentoStateSnapshot>(createDefaultSnapshot);
   const [hydrated, setHydrated] = useState(false);
   const [timerRemainingSeconds, setTimerRemainingSeconds] = useState<number>(0);
   const stateRef = useRef(state);
   stateRef.current = state;
-  const isRemoteApplyRef = useRef(false);
-  const hasHydratedRef = useRef(false);
+
+  // Stamp localUpdatedAt on every user-initiated state change
+  const setState: typeof rawSetState = useCallback((action) => {
+    rawSetState((prev) => {
+      const next = typeof action === 'function' ? action(prev) : action;
+      return { ...next, localUpdatedAt: Date.now() };
+    });
+  }, []);
 
   // Hydrate from IndexedDB
   useEffect(() => {
@@ -224,7 +230,7 @@ export function useBentoStore() {
       if (!mounted) return;
       const base = loaded ?? createDefaultSnapshot();
       const rolled = performRollover(base);
-      setState(rolled);
+      rawSetState(rolled);
       setHydrated(true);
     })();
     return () => {
@@ -235,22 +241,7 @@ export function useBentoStore() {
   // Persist on changes after hydration
   useEffect(() => {
     if (!hydrated) return;
-    if (!hasHydratedRef.current) {
-      hasHydratedRef.current = true;
-      void saveSnapshot(state);
-      return;
-    }
-    if (isRemoteApplyRef.current) {
-      isRemoteApplyRef.current = false;
-      void saveSnapshot(state);
-      return;
-    }
-    const stamped: BentoStateSnapshot = {
-      ...state,
-      localUpdatedAt: Date.now(),
-    };
-    stateRef.current = stamped;
-    void saveSnapshot(stamped);
+    void saveSnapshot(state);
   }, [state, hydrated]);
 
   // Sync theme & sound engine
@@ -1016,8 +1007,7 @@ export function useBentoStore() {
   }, []);
 
   const applyRemoteSnapshot = useCallback((snapshot: BentoStateSnapshot) => {
-    isRemoteApplyRef.current = true;
-    setState(performRollover(snapshot));
+    rawSetState(performRollover(snapshot));
   }, []);
 
   // Daily Routines

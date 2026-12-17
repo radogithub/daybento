@@ -289,11 +289,8 @@ export function useCloudSync({
         setSyncStatus('offline');
         return;
       }
-      if (hasPendingSync()) {
-        void pushNow(user.id, stateRef.current);
-      } else {
-        void pullOrMerge(user.id, false);
-      }
+      // Always check cloud first so stale pending flags never overwrite newer edits from another device
+      void pullOrMerge(user.id, false);
     };
 
     const handleOffline = () => {
@@ -343,12 +340,8 @@ export function useCloudSync({
 
   const syncNow = useCallback(async () => {
     if (!user) return;
-    if (hasPendingSync()) {
-      await pushNow(user.id, stateRef.current);
-    } else {
-      await pullOrMerge(user.id, false);
-    }
-  }, [user, pushNow, pullOrMerge, stateRef]);
+    await pullOrMerge(user.id, false);
+  }, [user, pullOrMerge]);
 
   return {
     isConfigured: isSupabaseConfigured,
