@@ -1,4 +1,11 @@
-import { BentoBlock, BentoStateSnapshot, DayBox, MealTemplate, PantryItem } from '../types/bento';
+import {
+  BentoBlock,
+  BentoStateSnapshot,
+  DayBox,
+  MealTemplate,
+  PantryItem,
+  RoutineItem,
+} from '../types/bento';
 import { supabase } from '../lib/supabase';
 
 const DEVICE_ID_KEY = 'daybento_device_id';
@@ -152,6 +159,7 @@ export function mergeSnapshots(
   }
 
   const mergedPantry = mergeById<PantryItem>(local.pantry, remote.pantry);
+  const mergedRoutines = mergeById<RoutineItem>(local.routines ?? [], remote.routines ?? []);
   const mergedTemplates = mergeById<MealTemplate>(local.templates, remote.templates);
 
   const pro = local.pro.unlocked
@@ -172,6 +180,7 @@ export function mergeSnapshots(
     version: 1,
     days: mergedDays,
     pantry: mergedPantry,
+    routines: mergedRoutines,
     templates: mergedTemplates,
     settings,
     pro,

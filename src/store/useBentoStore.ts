@@ -11,6 +11,7 @@ import {
   MealTemplate,
   PantryItem,
   ProState,
+  RoutineItem,
   ThemeId,
   THEME_META,
 } from '../types/bento';
@@ -81,6 +82,7 @@ function createDefaultSnapshot(): BentoStateSnapshot {
       },
     },
     pantry: [],
+    routines: [],
     templates: [],
     settings: {
       theme: 'warm-paper',
@@ -103,7 +105,7 @@ function performRollover(state: BentoStateSnapshot): BentoStateSnapshot {
   for (const [dateKey, day] of Object.entries(state.days)) {
     if (dateKey < today) {
       const sealedOnly = day.blocks.filter((b) => b.sealed);
-      const unsealed = day.blocks.filter((b) => !b.sealed);
+      const unsealed = day.blocks.filter((b) => !b.sealed && !b.routineId);
       for (const b of unsealed) {
         rolledPantry.push({
           id: uid(),
@@ -127,6 +129,43 @@ function performRollover(state: BentoStateSnapshot): BentoStateSnapshot {
       date: today,
       capacityMinutes: state.settings.defaultCapacity,
       blocks: [],
+    };
+  }
+
+  // Auto-pack enabled daily routines once per day
+  const routines = state.routines ?? [];
+  const todayBox = nextDays[today];
+  if (!todayBox.routinesApplied && routines.length > 0) {
+    const existingRoutineIds = new Set(
+      todayBox.blocks.map((b) => b.routineId).filter((id): id is string => Boolean(id))
+    );
+    let usedMinutes = todayBox.blocks.reduce((sum, b) => sum + b.minutes, 0);
+    const addedBlocks: BentoBlock[] = [];
+    for (const r of routines) {
+      if (!r.enabled || existingRoutineIds.has(r.id)) continue;
+      if (usedMinutes + r.minutes <= todayBox.capacityMinutes) {
+        addedBlocks.push({
+          id: uid(),
+          title: r.title,
+          minutes: r.minutes,
+          flavor: r.flavor,
+          sealed: false,
+          createdAt: Date.now(),
+          bouncedCount: 0,
+          routineId: r.id,
+        });
+        usedMinutes += r.minutes;
+      }
+    }
+    nextDays[today] = {
+      ...todayBox,
+      blocks: [...todayBox.blocks, ...addedBlocks],
+      routinesApplied: true,
+    };
+  } else if (!todayBox.routinesApplied && routines.length === 0) {
+    nextDays[today] = {
+      ...todayBox,
+      routinesApplied: true,
     };
   }
 
@@ -940,10 +979,152 @@ export function useBentoStore() {
     setState(performRollover(snapshot));
   }, []);
 
+  // Daily Routines
+  const addRoutine = useCallback(
+    (
+      title: string,
+      minutes: BlockSize,
+      flavor: BlockFlavor
+    ): { ok: boolean; packedToday: boolean } => {
+      const clean = title.trim();
+      if (!clean) return { ok: false, packedToday: false };
+
+      const routine: RoutineItem = {
+        id: uid(),
+        title: clean,
+        minutes,
+        flavor,
+        enabled: true,
+        createdAt: Date.now(),
+      };
+
+      const curDay = stateRef.current.days[todayKey];
+      const cap = curDay?.capacityMinutes ?? stateRef.current.settings.defaultCapacity;
+      const used = (curDay?.blocks ?? []).reduce((s, b) => s + b.minutes, 0);
+      const canPackToday = used + minutes <= cap;
+
+      if (canPackToday) soundEngine.playPack();
+      else soundEngine.playTap();
+
+      setState((prev) => {
+        const day = prev.days[todayKey] ?? {
+          date: todayKey,
+          capacityMinutes: prev.settings.defaultCapacity,
+          blocks: [],
+          routinesApplied: true,
+        };
+        const dayUsed = day.blocks.reduce((s, b) => s + b.minutes, 0);
+        const fits = dayUsed + minutes <= day.capacityMinutes;
+        const nextBlocks = fits
+          ? [
+              ...day.blocks,
+              {
+                id: uid(),
+                title: clean,
+                minutes,
+                flavor,
+                sealed: false,
+                createdAt: Date.now(),
+                bouncedCount: 0,
+                routineId: routine.id,
+              },
+            ]
+          : day.blocks;
+
+        return {
+          ...prev,
+          routines: [...(prev.routines ?? []), routine],
+          days: {
+            ...prev.days,
+            [todayKey]: {
+              ...day,
+              blocks: nextBlocks,
+              routinesApplied: true,
+            },
+          },
+        };
+      });
+
+      return { ok: true, packedToday: canPackToday };
+    },
+    [todayKey]
+  );
+
+  const toggleRoutine = useCallback((routineId: string) => {
+    soundEngine.playTap();
+    setState((prev) => ({
+      ...prev,
+      routines: (prev.routines ?? []).map((r) =>
+        r.id === routineId ? { ...r, enabled: !r.enabled } : r
+      ),
+    }));
+  }, []);
+
+  const deleteRoutine = useCallback((routineId: string) => {
+    soundEngine.playTap();
+    setState((prev) => ({
+      ...prev,
+      routines: (prev.routines ?? []).filter((r) => r.id !== routineId),
+    }));
+  }, []);
+
+  const packRoutineToToday = useCallback(
+    (routineId: string): CapacityResult => {
+      const routine = (stateRef.current.routines ?? []).find((r) => r.id === routineId);
+      if (!routine) return { ok: false };
+
+      const curDay = stateRef.current.days[todayKey];
+      const cap = curDay?.capacityMinutes ?? stateRef.current.settings.defaultCapacity;
+      const used = (curDay?.blocks ?? []).reduce((s, b) => s + b.minutes, 0);
+
+      if (used + routine.minutes > cap) {
+        soundEngine.playShake();
+        return { ok: false, reason: 'full' };
+      }
+
+      soundEngine.playPack();
+      setState((prev) => {
+        const day = prev.days[todayKey] ?? {
+          date: todayKey,
+          capacityMinutes: prev.settings.defaultCapacity,
+          blocks: [],
+          routinesApplied: true,
+        };
+        const alreadyInToday = day.blocks.some((b) => b.routineId === routine.id);
+        if (alreadyInToday) return prev;
+        return {
+          ...prev,
+          days: {
+            ...prev.days,
+            [todayKey]: {
+              ...day,
+              blocks: [
+                ...day.blocks,
+                {
+                  id: uid(),
+                  title: routine.title,
+                  minutes: routine.minutes,
+                  flavor: routine.flavor,
+                  sealed: false,
+                  createdAt: Date.now(),
+                  bouncedCount: 0,
+                  routineId: routine.id,
+                },
+              ],
+            },
+          },
+        };
+      });
+      return { ok: true };
+    },
+    [todayKey]
+  );
+
   return {
     hydrated,
     state,
     stateRef,
+    routines: state.routines ?? [],
     todayKey,
     todayBox,
     packedMinutes,
@@ -977,5 +1158,9 @@ export function useBentoStore() {
     unlockPro,
     restoreSnapshot,
     applyRemoteSnapshot,
+    addRoutine,
+    toggleRoutine,
+    deleteRoutine,
+    packRoutineToToday,
   };
 }

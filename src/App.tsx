@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Archive, BarChart3, LayoutGrid } from 'lucide-react';
+import { Archive, BarChart3, LayoutGrid, Repeat } from 'lucide-react';
 import { ActiveTab } from './types/bento';
 import { useBentoStore } from './store/useBentoStore';
 import { Header } from './components/Header';
@@ -8,6 +8,7 @@ import { BentoTray } from './components/BentoTray';
 import { QuickPackBar } from './components/QuickPackBar';
 import { ActiveTimerBar } from './components/ActiveTimerBar';
 import { PantryView } from './components/PantryView';
+import { RoutinesView } from './components/RoutinesView';
 import { JournalView } from './components/JournalView';
 import { ProModal } from './components/ProModal';
 import { AuthModal } from './components/AuthModal';
@@ -105,6 +106,11 @@ export function App() {
           >
             {[
               { id: 'today' as ActiveTab, label: 'Today’s Bento', icon: LayoutGrid },
+              {
+                id: 'routines' as ActiveTab,
+                label: `Routines (${store.routines.filter((r) => r.enabled).length})`,
+                icon: Repeat,
+              },
               {
                 id: 'pantry' as ActiveTab,
                 label: `Pantry (${store.state.pantry.length})`,
@@ -207,6 +213,28 @@ export function App() {
           </div>
         )}
 
+        {activeTab === 'routines' && (
+          <RoutinesView
+            routines={store.routines}
+            todayRoutineIds={
+              new Set(
+                store.todayBox.blocks
+                  .map((b) => b.routineId)
+                  .filter((id): id is string => Boolean(id))
+              )
+            }
+            onAddRoutine={store.addRoutine}
+            onToggleRoutine={store.toggleRoutine}
+            onDeleteRoutine={store.deleteRoutine}
+            onPackToToday={(id) => {
+              const res = store.packRoutineToToday(id);
+              if (!res.ok && res.reason === 'full') triggerShake();
+              return res;
+            }}
+            onNotify={showToast}
+          />
+        )}
+
         {activeTab === 'pantry' && (
           <PantryView
             pantry={store.state.pantry}
@@ -254,9 +282,15 @@ export function App() {
           borderColor: 'var(--border)',
         }}
       >
-        <div className="mx-auto grid max-w-md grid-cols-3 px-2 pt-1.5">
+        <div className="mx-auto grid max-w-md grid-cols-4 px-2 pt-1.5">
           {[
             { id: 'today' as ActiveTab, label: 'Today', icon: LayoutGrid },
+            {
+              id: 'routines' as ActiveTab,
+              label: 'Routines',
+              icon: Repeat,
+              badge: store.routines.filter((r) => r.enabled).length,
+            },
             {
               id: 'pantry' as ActiveTab,
               label: 'Pantry',

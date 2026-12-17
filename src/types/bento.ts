@@ -12,7 +12,7 @@ export type ThemeId =
   | 'retro-dmg'
   | 'obsidian-neon';
 
-export type ActiveTab = 'today' | 'pantry' | 'journal';
+export type ActiveTab = 'today' | 'routines' | 'pantry' | 'journal';
 
 export interface BentoBlock {
   id: string;
@@ -23,12 +23,23 @@ export interface BentoBlock {
   sealedAt?: number;
   createdAt: number;
   bouncedCount: number;
+  routineId?: string;
+}
+
+export interface RoutineItem {
+  id: string;
+  title: string;
+  minutes: BlockSize;
+  flavor: BlockFlavor;
+  enabled: boolean;
+  createdAt: number;
 }
 
 export interface DayBox {
   date: string; // YYYY-MM-DD
   capacityMinutes: CapacityPreset;
   blocks: BentoBlock[];
+  routinesApplied?: boolean;
 }
 
 export interface PantryItem {
@@ -79,6 +90,7 @@ export interface BentoStateSnapshot {
   version: 1;
   days: Record<string, DayBox>;
   pantry: PantryItem[];
+  routines?: RoutineItem[];
   templates: MealTemplate[];
   settings: AppSettings;
   pro: ProState;
