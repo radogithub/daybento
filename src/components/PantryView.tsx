@@ -14,6 +14,7 @@ import {
   PantryItem,
 } from '../types/bento';
 import { BUILT_IN_TEMPLATES } from '../store/useBentoStore';
+import { isTemplatePro } from '../config/pro';
 
 interface PantryViewProps {
   pantry: PantryItem[];
@@ -156,7 +157,9 @@ export const PantryView: React.FC<PantryViewProps> = ({
                       {flavor.emoji}
                     </span>
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold">{item.title}</p>
+                      <p className="line-clamp-2 break-words text-sm font-semibold leading-snug">
+                        {item.title}
+                      </p>
                       <div className="flex items-center gap-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
                         <span className="font-bold" style={{ color: flavor.color }}>
                           {BLOCK_SIZE_META[item.minutes].label}
@@ -234,25 +237,31 @@ export const PantryView: React.FC<PantryViewProps> = ({
             <input
               type="text"
               value={templateName}
+              maxLength={60}
               onChange={(e) => setTemplateName(e.target.value)}
-              placeholder="Save today's Bento as template…"
+              placeholder="Name this day template…"
               className="min-w-0 flex-1 rounded-xl border px-3 py-2 text-xs font-medium outline-none"
               style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
             />
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition active:scale-95"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition active:scale-95"
               style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
             >
               <BookmarkPlus className="h-3.5 w-3.5" />
-              Save
+              <span>Save</span>
+              {!proUnlocked && (
+                <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                  <Crown className="h-2.5 w-2.5" /> Pro
+                </span>
+              )}
             </button>
           </form>
         )}
 
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
           {allTemplates.map((tpl, idx) => {
-            const locked = !proUnlocked && idx > 0; // First template free to try!
+            const locked = !proUnlocked && isTemplatePro(idx); // First template free to try!
             return (
               <div
                 key={tpl.id}
@@ -299,7 +308,6 @@ export const PantryView: React.FC<PantryViewProps> = ({
                       onOpenPro();
                     } else {
                       onApplyTemplate(tpl);
-                      onNotify(`Loaded "${tpl.name}" into Today!`);
                     }
                   }}
                   className="mt-3 w-full rounded-xl py-2 text-xs font-bold transition active:scale-95"

@@ -39,6 +39,7 @@ export interface DayBox {
   date: string; // YYYY-MM-DD
   capacityMinutes: CapacityPreset;
   blocks: BentoBlock[];
+  archivedSealed?: BentoBlock[];
   routinesApplied?: boolean;
 }
 

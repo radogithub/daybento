@@ -190,7 +190,10 @@ export const ActiveTimerBar: React.FC<ActiveTimerBarProps> = ({
               </div>
             </div>
 
-            <h2 className="mt-6 max-w-md text-xl font-bold leading-snug">{block.title}</h2>
+            <h2 className="mt-6 max-w-md break-words text-xl font-bold leading-snug">{block.title}</h2>
+            <p className="mt-2 max-w-xs text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              +5m adds session time without changing your planned box capacity.
+            </p>
           </div>
 
           <div className="flex items-center gap-3 pb-safe">

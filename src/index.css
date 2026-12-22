@@ -23,7 +23,7 @@
   --tray-bg: #15181e;
   --border: #2c313d;
   --text: #f3f4f6;
-  --text-muted: #9ca3af;
+  --text-muted: #adb5c2;
   --accent: #818cf8;
   --accent-text: #0f1115;
   --ring: rgba(129, 140, 248, 0.25);
@@ -75,7 +75,7 @@
   --tray-bg: #0f0f14;
   --border: #272733;
   --text: #f8fafc;
-  --text-muted: #94a3b8;
+  --text-muted: #a6b2c5;
   --accent: #22d3ee;
   --accent-text: #09090b;
   --ring: rgba(34, 211, 238, 0.28);
@@ -160,6 +160,14 @@
 
 .animate-seal-stamp {
   animation: seal-stamp 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-bento-pop,
+  .animate-bento-shake,
+  .animate-seal-stamp {
+    animation: none !important;
+  }
 }
 
 /* Subtle custom scrollbar */

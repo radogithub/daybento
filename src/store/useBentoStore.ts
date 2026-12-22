@@ -206,10 +206,16 @@ export interface CapacityResult {
   reason?: 'full';
 }
 
+export interface UndoEntry {
+  label: string;
+  snapshot: BentoStateSnapshot;
+}
+
 export function useBentoStore() {
   const [state, rawSetState] = useState<BentoStateSnapshot>(createDefaultSnapshot);
   const [hydrated, setHydrated] = useState(false);
   const [timerRemainingSeconds, setTimerRemainingSeconds] = useState<number>(0);
+  const [undoEntry, setUndoEntry] = useState<UndoEntry | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -346,11 +352,18 @@ export function useBentoStore() {
           totalSealedMinutes += b.minutes;
         }
       }
+      for (const b of day.archivedSealed ?? []) {
+        totalBlocks++;
+        totalSealedBlocks++;
+        totalSealedMinutes += b.minutes;
+      }
     }
 
     const hasSealedOn = (dateKey: string) => {
       const d = state.days[dateKey];
-      return Boolean(d && d.blocks.some((b) => b.sealed));
+      return Boolean(
+        d && (d.blocks.some((b) => b.sealed) || (d.archivedSealed?.length ?? 0) > 0)
+      );
     };
 
     const isRestDay = (dateKey: string) => state.settings.restShieldUsedDate === dateKey;
@@ -386,20 +399,59 @@ export function useBentoStore() {
   }, [state.days, state.settings.restShieldUsedDate, state.settings.restShieldWeekKey, todayKey]);
 
   const setCapacity = useCallback(
-    (capacityMinutes: CapacityPreset) => {
+    (capacityMinutes: CapacityPreset, moveExcessToPantry = false) => {
       soundEngine.playTap();
+      const prevSnap = stateRef.current;
+      const curDay = prevSnap.days[todayKey];
+      const packed = (curDay?.blocks ?? []).reduce((s, b) => s + b.minutes, 0);
+      if (moveExcessToPantry && curDay && packed > capacityMinutes) {
+        setUndoEntry({ label: `Box resized to ${capacityMinutes / 60}h`, snapshot: prevSnap });
+      }
       setState((prev) => {
         const day = prev.days[todayKey] ?? {
           date: todayKey,
           capacityMinutes: prev.settings.defaultCapacity,
           blocks: [],
         };
+        let nextBlocks = day.blocks;
+        const overflowPantry: PantryItem[] = [];
+        if (moveExcessToPantry) {
+          let total = day.blocks.reduce((s, b) => s + b.minutes, 0);
+          if (total > capacityMinutes) {
+            const kept: BentoBlock[] = [];
+            // Keep sealed blocks first, then unsealed from the front while they fit
+            const sealedBlocks = day.blocks.filter((b) => b.sealed);
+            const unsealedBlocks = day.blocks.filter((b) => !b.sealed);
+            let used = sealedBlocks.reduce((s, b) => s + b.minutes, 0);
+            const keptIds = new Set(sealedBlocks.map((b) => b.id));
+            for (const b of unsealedBlocks) {
+              if (used + b.minutes <= capacityMinutes) {
+                used += b.minutes;
+                keptIds.add(b.id);
+              } else {
+                overflowPantry.push({
+                  id: uid(),
+                  title: b.title,
+                  minutes: b.minutes,
+                  flavor: b.flavor,
+                  bouncedCount: b.bouncedCount,
+                  createdAt: b.createdAt,
+                });
+              }
+            }
+            for (const b of day.blocks) {
+              if (keptIds.has(b.id)) kept.push(b);
+            }
+            nextBlocks = kept;
+          }
+        }
         return {
           ...prev,
           settings: { ...prev.settings, defaultCapacity: capacityMinutes },
+          pantry: overflowPantry.length > 0 ? [...overflowPantry, ...prev.pantry] : prev.pantry,
           days: {
             ...prev.days,
-            [todayKey]: { ...day, capacityMinutes },
+            [todayKey]: { ...day, capacityMinutes, blocks: nextBlocks },
           },
         };
       });
@@ -556,6 +608,11 @@ export function useBentoStore() {
   const deleteBlock = useCallback(
     (blockId: string) => {
       soundEngine.playTap();
+      const prevSnap = stateRef.current;
+      const target = prevSnap.days[todayKey]?.blocks.find((b) => b.id === blockId);
+      if (target) {
+        setUndoEntry({ label: `Deleted "${target.title}"`, snapshot: prevSnap });
+      }
       setState((prev) => {
         const day = prev.days[todayKey];
         if (!day) return prev;
@@ -663,6 +720,11 @@ export function useBentoStore() {
 
   const deletePantryItem = useCallback((pantryId: string) => {
     soundEngine.playTap();
+    const prevSnap = stateRef.current;
+    const target = prevSnap.pantry.find((p) => p.id === pantryId);
+    if (target) {
+      setUndoEntry({ label: `Removed "${target.title}"`, snapshot: prevSnap });
+    }
     setState((prev) => ({
       ...prev,
       deletedIds: markDeleted(prev.deletedIds, pantryId),
@@ -685,9 +747,10 @@ export function useBentoStore() {
             ? [30, 30]
             : [15, 15];
 
+      const baseTitle = item.title.replace(/^Part \d+\s*[—-]\s*/i, '');
       const part1: PantryItem = {
         id: uid(),
-        title: `${item.title} (Part 1)`,
+        title: `Part 1 — ${baseTitle}`,
         minutes: splitSizes[0],
         flavor: item.flavor,
         bouncedCount: 0,
@@ -695,7 +758,7 @@ export function useBentoStore() {
       };
       const part2: PantryItem = {
         id: uid(),
-        title: `${item.title} (Part 2)`,
+        title: `Part 2 — ${baseTitle}`,
         minutes: splitSizes[1],
         flavor: item.flavor,
         bouncedCount: 0,
@@ -901,9 +964,18 @@ export function useBentoStore() {
   }, [todayKey]);
 
   const applyTemplate = useCallback(
-    (template: MealTemplate) => {
+    (
+      template: MealTemplate,
+      mode: 'replace' | 'append' | 'append-overflow-to-pantry' = 'replace'
+    ) => {
       soundEngine.playPack();
-      const blocks: BentoBlock[] = template.blocks.map((b) => ({
+      const prevSnap = stateRef.current;
+      const existingDay = prevSnap.days[todayKey];
+      if (existingDay && existingDay.blocks.length > 0) {
+        setUndoEntry({ label: `Loaded "${template.name}"`, snapshot: prevSnap });
+      }
+
+      const incomingBlocks: BentoBlock[] = template.blocks.map((b) => ({
         id: uid(),
         title: b.title,
         minutes: b.minutes,
@@ -912,17 +984,67 @@ export function useBentoStore() {
         createdAt: Date.now(),
         bouncedCount: 0,
       }));
-      setState((prev) => ({
-        ...prev,
-        days: {
-          ...prev.days,
-          [todayKey]: {
-            date: todayKey,
-            capacityMinutes: template.capacityMinutes,
-            blocks,
+
+      setState((prev) => {
+        const curDay = prev.days[todayKey] ?? {
+          date: todayKey,
+          capacityMinutes: prev.settings.defaultCapacity,
+          blocks: [],
+        };
+
+        if (mode === 'replace') {
+          const prevSealed = curDay.blocks.filter((b) => b.sealed);
+          const existingArchived = curDay.archivedSealed ?? [];
+          const archivedIds = new Set(existingArchived.map((b) => b.id));
+          const nextArchived = [
+            ...existingArchived,
+            ...prevSealed.filter((b) => !archivedIds.has(b.id)),
+          ];
+          return {
+            ...prev,
+            days: {
+              ...prev.days,
+              [todayKey]: {
+                ...curDay,
+                capacityMinutes: template.capacityMinutes,
+                blocks: incomingBlocks,
+                archivedSealed: nextArchived.length > 0 ? nextArchived : undefined,
+              },
+            },
+          };
+        }
+
+        // Append mode
+        let used = curDay.blocks.reduce((s, b) => s + b.minutes, 0);
+        const appended: BentoBlock[] = [];
+        const overflowPantry: PantryItem[] = [];
+        for (const b of incomingBlocks) {
+          if (used + b.minutes <= curDay.capacityMinutes) {
+            appended.push(b);
+            used += b.minutes;
+          } else if (mode === 'append-overflow-to-pantry') {
+            overflowPantry.push({
+              id: uid(),
+              title: b.title,
+              minutes: b.minutes,
+              flavor: b.flavor,
+              bouncedCount: 0,
+              createdAt: Date.now(),
+            });
+          }
+        }
+        return {
+          ...prev,
+          pantry: overflowPantry.length > 0 ? [...overflowPantry, ...prev.pantry] : prev.pantry,
+          days: {
+            ...prev.days,
+            [todayKey]: {
+              ...curDay,
+              blocks: [...curDay.blocks, ...appended],
+            },
           },
-        },
-      }));
+        };
+      });
     },
     [todayKey]
   );
@@ -953,8 +1075,14 @@ export function useBentoStore() {
 
   const deleteTemplate = useCallback((templateId: string) => {
     soundEngine.playTap();
+    const prevSnap = stateRef.current;
+    const target = prevSnap.templates.find((t) => t.id === templateId);
+    if (target) {
+      setUndoEntry({ label: `Deleted template "${target.name}"`, snapshot: prevSnap });
+    }
     setState((prev) => ({
       ...prev,
+      deletedIds: markDeleted(prev.deletedIds, templateId),
       templates: prev.templates.filter((t) => t.id !== templateId),
     }));
   }, []);
@@ -1003,7 +1131,21 @@ export function useBentoStore() {
 
   const restoreSnapshot = useCallback((snapshot: BentoStateSnapshot) => {
     soundEngine.playPack();
+    setUndoEntry({ label: 'Backup restored', snapshot: stateRef.current });
     setState(performRollover(snapshot));
+  }, []);
+
+  const undoLast = useCallback(() => {
+    setUndoEntry((entry) => {
+      if (!entry) return null;
+      soundEngine.playPack();
+      setState(entry.snapshot);
+      return null;
+    });
+  }, []);
+
+  const clearUndo = useCallback(() => {
+    setUndoEntry(null);
   }, []);
 
   const applyRemoteSnapshot = useCallback((snapshot: BentoStateSnapshot) => {
@@ -1093,6 +1235,11 @@ export function useBentoStore() {
 
   const deleteRoutine = useCallback((routineId: string) => {
     soundEngine.playTap();
+    const prevSnap = stateRef.current;
+    const target = (prevSnap.routines ?? []).find((r) => r.id === routineId);
+    if (target) {
+      setUndoEntry({ label: `Deleted routine "${target.title}"`, snapshot: prevSnap });
+    }
     setState((prev) => ({
       ...prev,
       deletedIds: markDeleted(prev.deletedIds, routineId),
@@ -1156,6 +1303,9 @@ export function useBentoStore() {
     hydrated,
     state,
     stateRef,
+    undoEntry,
+    undoLast,
+    clearUndo,
     routines: state.routines ?? [],
     todayKey,
     todayBox,

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Archive, BarChart3, LayoutGrid, Repeat } from 'lucide-react';
-import { ActiveTab } from './types/bento';
+import { Archive, BarChart3, LayoutGrid, Repeat, RotateCcw } from 'lucide-react';
+import { ActiveTab, CapacityPreset, MealTemplate } from './types/bento';
 import { useBentoStore } from './store/useBentoStore';
 import { Header } from './components/Header';
 import { CapacityMeter } from './components/CapacityMeter';
@@ -12,6 +12,7 @@ import { RoutinesView } from './components/RoutinesView';
 import { JournalView } from './components/JournalView';
 import { ProModal } from './components/ProModal';
 import { AuthModal } from './components/AuthModal';
+import { ShrinkCapacityModal, TemplateConfirmModal } from './components/ConfirmModal';
 import { useCloudSync } from './hooks/useCloudSync';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -26,6 +27,8 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [proOpen, setProOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
+  const [pendingTemplate, setPendingTemplate] = useState<MealTemplate | null>(null);
+  const [pendingShrinkCap, setPendingShrinkCap] = useState<CapacityPreset | null>(null);
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
 
   const showToast = (msg: string) => {
@@ -45,6 +48,12 @@ export function App() {
     const t = window.setTimeout(() => setToast(null), 2800);
     return () => window.clearTimeout(t);
   }, [toast]);
+
+  useEffect(() => {
+    if (!store.undoEntry) return;
+    const t = window.setTimeout(() => store.clearUndo(), 8500);
+    return () => window.clearTimeout(t);
+  }, [store.undoEntry, store]);
 
   // Capture PWA install prompt
   useEffect(() => {
@@ -87,7 +96,13 @@ export function App() {
         proUnlocked={store.state.pro.unlocked}
         isSignedIn={Boolean(cloudSync.user)}
         syncStatus={cloudSync.syncStatus}
-        onSelectCapacity={store.setCapacity}
+        onSelectCapacity={(cap) => {
+          if (cap < store.packedMinutes) {
+            setPendingShrinkCap(cap);
+          } else {
+            store.setCapacity(cap);
+          }
+        }}
         onToggleSound={() =>
           store.updateSettings({ soundEnabled: !store.state.settings.soundEnabled })
         }
@@ -249,8 +264,13 @@ export function App() {
             onSplitItem={store.splitPantryItem}
             onDeleteItem={store.deletePantryItem}
             onApplyTemplate={(tpl) => {
-              store.applyTemplate(tpl);
-              setActiveTab('today');
+              if (store.todayBox.blocks.length > 0) {
+                setPendingTemplate(tpl);
+              } else {
+                store.applyTemplate(tpl, 'replace');
+                setActiveTab('today');
+                showToast(`Loaded "${tpl.name}" into Today!`);
+              }
             }}
             onSaveTodayAsTemplate={store.saveTodayAsTemplate}
             onDeleteTemplate={store.deleteTemplate}
@@ -327,15 +347,89 @@ export function App() {
         </div>
       </nav>
 
-      {/* Toast Pill */}
-      {toast && (
+      {/* Toast / Undo Pill (positioned safely above mobile bottom nav) */}
+      {(store.undoEntry || toast) && (
         <div
-          className="fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-2 text-xs font-bold shadow-xl sm:bottom-6 animate-bento-pop"
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-24 left-1/2 z-50 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-full px-4 py-2 text-xs font-bold shadow-xl sm:bottom-6 animate-bento-pop"
           style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-text)' }}
         >
-          {toast}
+          <span className="truncate">
+            {store.undoEntry ? store.undoEntry.label : toast}
+          </span>
+          {store.undoEntry && (
+            <button
+              type="button"
+              onClick={() => {
+                store.undoLast();
+                showToast('Restored!');
+              }}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/20 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wider transition hover:bg-white/30 active:scale-95"
+            >
+              <RotateCcw className="h-3 w-3" />
+              Undo
+            </button>
+          )}
         </div>
       )}
+
+      <TemplateConfirmModal
+        template={pendingTemplate}
+        todayBlockCount={store.todayBox.blocks.length}
+        todaySealedCount={store.todayBox.blocks.filter((b) => b.sealed).length}
+        todayCapacity={store.todayBox.capacityMinutes}
+        todayPackedMinutes={store.packedMinutes}
+        onReplace={() => {
+          if (!pendingTemplate) return;
+          store.applyTemplate(pendingTemplate, 'replace');
+          setPendingTemplate(null);
+          setActiveTab('today');
+        }}
+        onAppend={(sendOverflowToPantry) => {
+          if (!pendingTemplate) return;
+          store.applyTemplate(
+            pendingTemplate,
+            sendOverflowToPantry ? 'append-overflow-to-pantry' : 'append'
+          );
+          setPendingTemplate(null);
+          setActiveTab('today');
+          showToast(
+            sendOverflowToPantry
+              ? 'Appended what fits & sent excess to Pantry!'
+              : 'Appended template blocks to Today!'
+          );
+        }}
+        onCancel={() => setPendingTemplate(null)}
+      />
+
+      <ShrinkCapacityModal
+        targetCapacity={pendingShrinkCap}
+        {...(() => {
+          if (!pendingShrinkCap) return { excessCount: 0, excessMinutes: 0 };
+          const sealedUsed = store.todayBox.blocks
+            .filter((b) => b.sealed)
+            .reduce((s, b) => s + b.minutes, 0);
+          let used = sealedUsed;
+          let excessCount = 0;
+          let excessMinutes = 0;
+          for (const b of store.todayBox.blocks.filter((x) => !x.sealed)) {
+            if (used + b.minutes <= pendingShrinkCap) {
+              used += b.minutes;
+            } else {
+              excessCount++;
+              excessMinutes += b.minutes;
+            }
+          }
+          return { excessCount, excessMinutes };
+        })()}
+        onConfirm={() => {
+          if (!pendingShrinkCap) return;
+          store.setCapacity(pendingShrinkCap, true);
+          setPendingShrinkCap(null);
+        }}
+        onCancel={() => setPendingShrinkCap(null)}
+      />
 
       <ProModal
         open={proOpen}

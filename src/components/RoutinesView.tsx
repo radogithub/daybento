@@ -53,7 +53,7 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
 }) => {
   const [title, setTitle] = useState('');
   const [minutes, setMinutes] = useState<BlockSize>(30);
-  const [flavor, setFlavor] = useState<BlockFlavor>('admin');
+  const [flavor, setFlavor] = useState<BlockFlavor>('deep');
 
   const activeRoutines = routines.filter((r) => r.enabled);
   const totalDailyMinutes = activeRoutines.reduce((sum, r) => sum + r.minutes, 0);
@@ -131,8 +131,8 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Add a daily routine (e.g. Check emails, Gym, Meditation)..."
-            maxLength={80}
+            placeholder="Add a daily routine…"
+            maxLength={120}
             className="flex-1 rounded-2xl border px-3.5 py-2.5 text-sm outline-none transition focus:ring-2"
             style={{ backgroundColor: 'var(--surface-2)', borderColor: 'var(--border)' }}
           />

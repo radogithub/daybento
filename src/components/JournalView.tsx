@@ -178,7 +178,10 @@ export const JournalView: React.FC<JournalViewProps> = ({
         <div className="grid grid-cols-7 gap-1.5 sm:gap-2.5">
           {last7Keys.map((key) => {
             const day = snapshot.days[key];
-            const sealed = day?.blocks.filter((b) => b.sealed) ?? [];
+            const sealed = [
+              ...(day?.archivedSealed ?? []),
+              ...(day?.blocks.filter((b) => b.sealed) ?? []),
+            ];
             const mins = sealed.reduce((s, b) => s + b.minutes, 0);
             return (
               <div key={key} className="flex flex-col items-center gap-1.5">

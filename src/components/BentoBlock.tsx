@@ -146,7 +146,7 @@ export const BentoBlock: React.FC<BentoBlockProps> = ({
             <>
               <div className="fixed inset-0 z-40" onClick={() => setMenuOpen(false)} />
               <div
-                className="absolute right-0 top-8 z-50 w-52 rounded-2xl border p-2 shadow-xl animate-bento-pop"
+                className="fixed inset-x-4 bottom-24 z-50 rounded-2xl border p-3 shadow-2xl animate-bento-pop sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-0 sm:top-8 sm:w-56 sm:p-2"
                 style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
               >
                 {/* Resize */}
@@ -246,6 +246,7 @@ export const BentoBlock: React.FC<BentoBlockProps> = ({
                 >
                   <ArchiveRestore className="h-3.5 w-3.5" /> Move to Pantry
                 </button>
+                <div className="my-1 border-t" style={{ borderColor: 'var(--border)' }} />
                 <button
                   type="button"
                   onClick={() => {
@@ -288,7 +289,7 @@ export const BentoBlock: React.FC<BentoBlockProps> = ({
                 setEditingTitle(true);
               }
             }}
-            className={`text-sm font-semibold leading-snug ${
+            className={`break-words text-sm font-semibold leading-snug ${
               block.sealed ? 'line-through opacity-55' : 'cursor-text'
             }`}
             title={block.sealed ? undefined : 'Click to edit title'}

@@ -20,14 +20,17 @@ export const QuickPackBar: React.FC<QuickPackBarProps> = ({ onPack, onSendToPant
   const [size, setSize] = useState<BlockSize>(30);
   const [flavor, setFlavor] = useState<BlockFlavor>('deep');
   const [overflowNotice, setOverflowNotice] = useState(false);
+  const [emptyHint, setEmptyHint] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
+      setEmptyHint(true);
       inputRef.current?.focus();
       return;
     }
+    setEmptyHint(false);
     const res = onPack(title, size, flavor);
     if (res.ok) {
       setTitle('');
@@ -55,26 +58,41 @@ export const QuickPackBar: React.FC<QuickPackBarProps> = ({ onPack, onSendToPant
           ref={inputRef}
           type="text"
           value={title}
+          maxLength={120}
           onChange={(e) => {
             setTitle(e.target.value);
             if (overflowNotice) setOverflowNotice(false);
+            if (emptyHint) setEmptyHint(false);
           }}
-          placeholder="Pack a block into today's Bento…"
-          className="min-w-0 flex-1 rounded-xl border px-3 py-2 text-sm font-medium outline-none transition focus:ring-2"
+          placeholder="Add a task block…"
+          className={`min-w-0 flex-1 rounded-xl border px-3 py-2 text-sm font-medium outline-none transition focus:ring-2 ${
+            emptyHint ? 'animate-bento-shake border-rose-500' : ''
+          }`}
           style={{
             backgroundColor: 'var(--bg)',
-            borderColor: 'var(--border)',
+            borderColor: emptyHint ? '#f43f5e' : 'var(--border)',
           }}
         />
         <button
           type="submit"
-          className="inline-flex shrink-0 items-center gap-1 rounded-xl px-3.5 py-2 text-xs font-bold shadow-sm transition active:scale-95"
+          className="inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-xl px-3.5 py-2 text-xs font-bold shadow-sm transition active:scale-95"
           style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-text)' }}
         >
           <Plus className="h-4 w-4" />
           <span>Pack</span>
         </button>
       </div>
+
+      {(emptyHint || title.length >= 90) && (
+        <div className="mt-1.5 flex items-center justify-between text-[11px]">
+          <span className={emptyHint ? 'font-semibold text-rose-500' : 'opacity-0'}>
+            Enter a task title first.
+          </span>
+          {title.length >= 90 && (
+            <span style={{ color: 'var(--text-muted)' }}>{title.length}/120</span>
+          )}
+        </div>
+      )}
 
       {/* Size & Flavor Chips */}
       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">

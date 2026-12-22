@@ -42,19 +42,22 @@ export const BentoTray: React.FC<BentoTrayProps> = ({
   if (blocks.length === 0) {
     return (
       <div
-        className="flex flex-col items-center justify-center rounded-3xl border-2 border-dashed px-6 py-12 text-center"
+        className="flex flex-col items-center justify-center rounded-3xl border-2 border-dashed px-5 py-7 text-center"
         style={{ backgroundColor: 'var(--tray-bg)', borderColor: 'var(--border)' }}
       >
-        <div className="text-4xl">🍱</div>
-        <h2 className="mt-3 text-base font-bold">Your {formatMinutes(capacityMinutes)} Bento is empty</h2>
-        <p className="mt-1 max-w-sm text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-          Pack only what actually fits today. Pick a block size below and drop your first priority
-          into the tray.
+        <div className="text-3xl">🍱</div>
+        <h2 className="mt-2 text-base font-bold">Your {formatMinutes(capacityMinutes)} Bento is ready</h2>
+        <p className="mt-1 max-w-md text-xs font-semibold">
+          Pack blocks into your day → Focus on one → Seal it when done.
+        </p>
+        <p className="mt-1 max-w-md text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+          Tag blocks by energy flavor (Deep, Admin, Creative, Recharge). Anything that doesn’t fit
+          waits guilt-free in Pantry.
         </p>
         <button
           type="button"
           onClick={onLoadSample}
-          className="mt-4 inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold shadow-sm transition active:scale-95"
+          className="mt-3.5 inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold shadow-sm transition active:scale-95"
           style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
         >
           <Sparkles className="h-3.5 w-3.5 text-amber-500" />

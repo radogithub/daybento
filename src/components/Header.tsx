@@ -53,9 +53,9 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header
-      className="sticky top-0 z-30 border-b backdrop-blur-md pt-safe"
+      className="sticky top-0 z-30 border-b pt-safe"
       style={{
-        backgroundColor: 'color-mix(in srgb, var(--bg) 88%, transparent)',
+        backgroundColor: 'var(--bg)',
         borderColor: 'var(--border)',
       }}
     >
