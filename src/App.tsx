@@ -186,6 +186,7 @@ export function App() {
                 onExtend={store.extendTimer}
                 onSeal={(id) => store.toggleSealBlock(id)}
                 onStop={store.stopTimer}
+                onParkThought={(thought) => store.addToPantry(thought, 30, 'admin')}
               />
             )}
 
@@ -224,6 +225,7 @@ export function App() {
               onMoveStep={store.moveBlockStep}
               onReorder={store.reorderBlocks}
               onLoadSample={store.loadSampleBento}
+              onRepackDay={store.repackDay}
             />
           </div>
         )}
@@ -288,6 +290,7 @@ export function App() {
             onInstallPWA={handleInstallPWA}
             onActivateRestShield={store.activateRestShield}
             onRestoreSnapshot={store.restoreSnapshot}
+            onResetLocalData={store.resetAllLocalData}
             onOpenPro={() => setProOpen(true)}
             onNotify={showToast}
           />

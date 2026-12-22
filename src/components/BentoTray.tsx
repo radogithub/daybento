@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Sparkles } from 'lucide-react';
+import { ArchiveRestore, Sparkles } from 'lucide-react';
 import { BentoBlock as BentoBlockType, CapacityPreset } from '../types/bento';
 import { BentoBlock } from './BentoBlock';
 import { formatMinutes } from '../utils/time';
@@ -20,6 +20,7 @@ interface BentoTrayProps {
   onMoveStep: (id: string, delta: -1 | 1) => void;
   onReorder: (fromId: string, toId: string) => void;
   onLoadSample: () => void;
+  onRepackDay: () => void;
 }
 
 export const BentoTray: React.FC<BentoTrayProps> = ({
@@ -35,6 +36,7 @@ export const BentoTray: React.FC<BentoTrayProps> = ({
   onMoveStep,
   onReorder,
   onLoadSample,
+  onRepackDay,
 }) => {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const remaining = Math.max(0, capacityMinutes - packedMinutes);
@@ -51,8 +53,8 @@ export const BentoTray: React.FC<BentoTrayProps> = ({
           Pack blocks into your day → Focus on one → Seal it when done.
         </p>
         <p className="mt-1 max-w-md text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-          Tag blocks by energy flavor (Deep, Admin, Creative, Recharge). Anything that doesn’t fit
-          waits guilt-free in Pantry.
+          Tag blocks by energy flavor (Deep, Admin, Creative, Recharge). A smaller honest box
+          beats a large fantasy box — overflow waits guilt-free in Pantry.
         </p>
         <button
           type="button"
@@ -107,6 +109,25 @@ export const BentoTray: React.FC<BentoTrayProps> = ({
           </div>
         )}
       </div>
+
+      {blocks.some((b) => !b.sealed) && (
+        <div className="mt-3 flex justify-end">
+          <button
+            type="button"
+            onClick={onRepackDay}
+            className="inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-semibold transition hover:opacity-85 active:scale-95"
+            style={{
+              backgroundColor: 'var(--surface)',
+              borderColor: 'var(--border)',
+              color: 'var(--text-muted)',
+            }}
+            title="Move unsealed blocks to Tomorrow’s Pantry (keeps sealed blocks)"
+          >
+            <ArchiveRestore className="h-3 w-3" />
+            Re-pack unsealed to Pantry
+          </button>
+        </div>
+      )}
     </div>
   );
 };

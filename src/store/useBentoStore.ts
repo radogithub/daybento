@@ -1299,6 +1299,56 @@ export function useBentoStore() {
     [todayKey]
   );
 
+  // Midday Re-pack: keep sealed blocks, move unsealed blocks to Tomorrow's Pantry
+  const repackDay = useCallback(() => {
+    const prevSnap = stateRef.current;
+    const day = prevSnap.days[todayKey];
+    if (!day) return 0;
+    const unsealed = day.blocks.filter((b) => !b.sealed);
+    if (unsealed.length === 0) return 0;
+
+    soundEngine.playWhoosh();
+    setUndoEntry({
+      label: `Moved ${unsealed.length} unsealed block${unsealed.length === 1 ? '' : 's'} to Pantry`,
+      snapshot: prevSnap,
+    });
+
+    setState((prev) => {
+      const cur = prev.days[todayKey];
+      if (!cur) return prev;
+      const sealedOnly = cur.blocks.filter((b) => b.sealed);
+      const moved: PantryItem[] = cur.blocks
+        .filter((b) => !b.sealed)
+        .map((b) => ({
+          id: uid(),
+          title: b.title,
+          minutes: b.minutes,
+          flavor: b.flavor,
+          bouncedCount: b.bouncedCount,
+          createdAt: b.createdAt,
+        }));
+      return {
+        ...prev,
+        activeTimer:
+          prev.activeTimer && sealedOnly.some((b) => b.id === prev.activeTimer?.blockId)
+            ? prev.activeTimer
+            : null,
+        pantry: [...moved, ...prev.pantry],
+        days: {
+          ...prev.days,
+          [todayKey]: { ...cur, blocks: sealedOnly },
+        },
+      };
+    });
+    return unsealed.length;
+  }, [todayKey]);
+
+  const resetAllLocalData = useCallback(() => {
+    soundEngine.playTap();
+    setUndoEntry({ label: 'Reset local Bento data', snapshot: stateRef.current });
+    setState(createDefaultSnapshot());
+  }, []);
+
   return {
     hydrated,
     state,
@@ -1344,5 +1394,7 @@ export function useBentoStore() {
     toggleRoutine,
     deleteRoutine,
     packRoutineToToday,
+    repackDay,
+    resetAllLocalData,
   };
 }

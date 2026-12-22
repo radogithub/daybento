@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
   BookmarkPlus,
   Crown,
   Scissors,
+  Search,
   Sparkles,
   Trash2,
 } from 'lucide-react';
@@ -46,8 +47,19 @@ export const PantryView: React.FC<PantryViewProps> = ({
   onNotify,
 }) => {
   const [templateName, setTemplateName] = useState('');
+  const [search, setSearch] = useState('');
   const allTemplates = [...customTemplates, ...BUILT_IN_TEMPLATES];
   const bouncedMagnets = pantry.filter((p) => p.bouncedCount >= 3);
+
+  const filteredPantry = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return pantry;
+    return pantry.filter(
+      (p) =>
+        p.title.toLowerCase().includes(q) ||
+        FLAVOR_META[p.flavor].label.toLowerCase().includes(q)
+    );
+  }, [pantry, search]);
 
   const handlePack = (id: string) => {
     const res = onPackToToday(id);
@@ -141,8 +153,25 @@ export const PantryView: React.FC<PantryViewProps> = ({
           </div>
         ) : (
           <div className="space-y-2">
-            {pantry.map((item) => {
+            {pantry.length >= 3 && (
+              <div className="relative mb-2">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 opacity-50" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search pantry…"
+                  className="w-full rounded-xl border py-2 pl-8 pr-3 text-xs outline-none"
+                  style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+                />
+              </div>
+            )}
+            {filteredPantry.map((item) => {
               const flavor = FLAVOR_META[item.flavor];
+              const daysWaiting = Math.max(
+                0,
+                Math.floor((Date.now() - item.createdAt) / 86_400_000)
+              );
               return (
                 <div
                   key={item.id}
@@ -168,6 +197,9 @@ export const PantryView: React.FC<PantryViewProps> = ({
                           <span className="rounded bg-amber-500/15 px-1.5 py-0.2 font-semibold text-amber-600 dark:text-amber-400">
                             Bounced {item.bouncedCount}×
                           </span>
+                        )}
+                        {daysWaiting >= 1 && (
+                          <span>• {daysWaiting}d waiting</span>
                         )}
                       </div>
                     </div>

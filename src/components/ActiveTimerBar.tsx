@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Check, Maximize2, Minimize2, Pause, Play, Plus, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArchiveRestore, Check, Maximize2, Minimize2, Pause, Play, Plus, X } from 'lucide-react';
 import { ActiveTimer, BentoBlock, FLAVOR_META } from '../types/bento';
 import { formatClock } from '../utils/time';
 
@@ -12,6 +12,7 @@ interface ActiveTimerBarProps {
   onExtend: (mins: number) => void;
   onSeal: (blockId: string) => void;
   onStop: () => void;
+  onParkThought: (title: string) => void;
 }
 
 export const ActiveTimerBar: React.FC<ActiveTimerBarProps> = ({
@@ -23,9 +24,52 @@ export const ActiveTimerBar: React.FC<ActiveTimerBarProps> = ({
   onExtend,
   onSeal,
   onStop,
+  onParkThought,
 }) => {
   const [zenOpen, setZenOpen] = useState(false);
+  const [thought, setThought] = useState('');
+  const [parkedNote, setParkedNote] = useState(false);
   const isPaused = timer.pausedRemainingSeconds !== null;
+
+  // Screen Wake Lock while Zen Focus is open and running
+  useEffect(() => {
+    if (!zenOpen || isPaused) return;
+    let sentinel: { release: () => Promise<void> } | null = null;
+    const nav = navigator as Navigator & {
+      wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+    };
+    if (nav.wakeLock?.request) {
+      nav.wakeLock
+        .request('screen')
+        .then((s) => {
+          sentinel = s;
+        })
+        .catch(() => {});
+    }
+    return () => {
+      void sentinel?.release().catch(() => {});
+    };
+  }, [zenOpen, isPaused]);
+
+  // Keyboard shortcuts in Zen mode (Escape to exit)
+  useEffect(() => {
+    if (!zenOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setZenOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [zenOpen]);
+
+  const handleParkSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = thought.trim();
+    if (!clean) return;
+    onParkThought(clean);
+    setThought('');
+    setParkedNote(true);
+    window.setTimeout(() => setParkedNote(false), 2000);
+  };
   const flavor = FLAVOR_META[block.flavor];
   const progress = Math.min(
     1,
@@ -194,6 +238,29 @@ export const ActiveTimerBar: React.FC<ActiveTimerBarProps> = ({
             <p className="mt-2 max-w-xs text-[11px]" style={{ color: 'var(--text-muted)' }}>
               +5m adds session time without changing your planned box capacity.
             </p>
+
+            {/* Distraction Capture ("Park a thought") */}
+            <form onSubmit={handleParkSubmit} className="mt-5 flex w-full max-w-sm items-center gap-1.5">
+              <input
+                type="text"
+                value={thought}
+                onChange={(e) => setThought(e.target.value)}
+                maxLength={100}
+                placeholder="Park a distracting thought to Pantry…"
+                className="min-w-0 flex-1 rounded-xl border px-3 py-2 text-xs outline-none"
+                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+              />
+              <button
+                type="submit"
+                disabled={!thought.trim()}
+                className="inline-flex shrink-0 items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-bold transition active:scale-95 disabled:opacity-40"
+                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+                title="Save to Tomorrow’s Pantry without leaving focus"
+              >
+                <ArchiveRestore className="h-3.5 w-3.5" />
+                <span>{parkedNote ? 'Parked!' : 'Park'}</span>
+              </button>
+            </form>
           </div>
 
           <div className="flex items-center gap-3 pb-safe">

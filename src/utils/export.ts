@@ -95,3 +95,31 @@ export function buildDayReceiptText(day: DayBox, streak: number): string {
   ];
   return lines.join('\n');
 }
+
+export function exportJournalCSV(snapshot: BentoStateSnapshot) {
+  const rows: string[] = ['date,title,minutes,flavor,sealed,bounced_count'];
+  const esc = (v: string) => `"${v.replace(/"/g, '""')}"`;
+
+  for (const date of Object.keys(snapshot.days).sort()) {
+    const day = snapshot.days[date];
+    const allBlocks = [...(day.archivedSealed ?? []), ...day.blocks];
+    for (const b of allBlocks) {
+      rows.push(
+        [
+          date,
+          esc(b.title),
+          String(b.minutes),
+          FLAVOR_META[b.flavor].label,
+          b.sealed ? 'true' : 'false',
+          String(b.bouncedCount),
+        ].join(',')
+      );
+    }
+  }
+
+  downloadFile(
+    `daybento-journal-${snapshot.lastActiveDate}.csv`,
+    rows.join('\n'),
+    'text/csv;charset=utf-8'
+  );
+}

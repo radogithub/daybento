@@ -1,11 +1,12 @@
-import React, { useRef, useState } from 'react';
-import { ArchiveRestore, Plus } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { ArchiveRestore, Coffee, Plus } from 'lucide-react';
 import {
   BLOCK_SIZE_META,
   BlockFlavor,
   BlockSize,
   FLAVOR_META,
 } from '../types/bento';
+import { parseQuickPack } from '../utils/quickParse';
 
 interface QuickPackBarProps {
   onPack: (title: string, minutes: BlockSize, flavor: BlockFlavor) => { ok: boolean; reason?: 'full' };
@@ -23,6 +24,10 @@ export const QuickPackBar: React.FC<QuickPackBarProps> = ({ onPack, onSendToPant
   const [emptyHint, setEmptyHint] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const parsed = useMemo(() => parseQuickPack(title), [title]);
+  const effectiveSize = parsed.minutes ?? size;
+  const effectiveFlavor = parsed.flavor ?? flavor;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
@@ -31,11 +36,18 @@ export const QuickPackBar: React.FC<QuickPackBarProps> = ({ onPack, onSendToPant
       return;
     }
     setEmptyHint(false);
-    const res = onPack(title, size, flavor);
+    const res = onPack(parsed.title, effectiveSize, effectiveFlavor);
     if (res.ok) {
       setTitle('');
       setOverflowNotice(false);
     } else if (res.reason === 'full') {
+      setOverflowNotice(true);
+    }
+  };
+
+  const handleAddBuffer = () => {
+    const res = onPack('Breathing Room / Break', 15, 'recharge');
+    if (!res.ok && res.reason === 'full') {
       setOverflowNotice(true);
     }
   };
@@ -83,11 +95,18 @@ export const QuickPackBar: React.FC<QuickPackBarProps> = ({ onPack, onSendToPant
         </button>
       </div>
 
-      {(emptyHint || title.length >= 90) && (
-        <div className="mt-1.5 flex items-center justify-between text-[11px]">
-          <span className={emptyHint ? 'font-semibold text-rose-500' : 'opacity-0'}>
-            Enter a task title first.
-          </span>
+      {(emptyHint || title.length >= 90 || (parsed.hasTokens && title.trim().length > 0)) && (
+        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          {emptyHint ? (
+            <span className="font-semibold text-rose-500">Enter a task title first.</span>
+          ) : parsed.hasTokens ? (
+            <span style={{ color: 'var(--text-muted)' }}>
+              Parsed: <strong>{parsed.title}</strong> • {effectiveSize}m •{' '}
+              {FLAVOR_META[effectiveFlavor].emoji} {FLAVOR_META[effectiveFlavor].label}
+            </span>
+          ) : (
+            <span />
+          )}
           {title.length >= 90 && (
             <span style={{ color: 'var(--text-muted)' }}>{title.length}/120</span>
           )}
@@ -120,7 +139,7 @@ export const QuickPackBar: React.FC<QuickPackBarProps> = ({ onPack, onSendToPant
           })}
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           {FLAVORS.map((f) => {
             const meta = FLAVOR_META[f];
             const active = flavor === f;
@@ -142,6 +161,16 @@ export const QuickPackBar: React.FC<QuickPackBarProps> = ({ onPack, onSendToPant
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={handleAddBuffer}
+            className="ml-1 inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition hover:opacity-85 active:scale-95"
+            style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}
+            title="Add a 15m Recharge break block"
+          >
+            <Coffee className="h-3 w-3 text-emerald-500" />
+            <span>+15m Break</span>
+          </button>
         </div>
       </div>
 
