@@ -7,9 +7,12 @@ export type CapacityPreset = 240 | 360 | 480 | 600;
 export type ThemeId =
   | 'warm-paper'
   | 'midnight-slate'
+  | 'cool-slate'
+  | 'nordic-fog'
+  | 'espresso-linen'
+  | 'deep-spruce'
   | 'matcha-ceramic'
   | 'sakura-cream'
-  | 'retro-dmg'
   | 'obsidian-neon';
 
 export type ActiveTab = 'today' | 'routines' | 'pantry' | 'journal';
@@ -179,6 +182,38 @@ export const THEME_META: Record<
     previewBg: '#111317',
     previewAccent: '#818CF8',
   },
+  'cool-slate': {
+    name: 'Cool Graphite',
+    isPro: true,
+    isDark: false,
+    themeColor: '#F1F4F8',
+    previewBg: '#F1F4F8',
+    previewAccent: '#2563EB',
+  },
+  'nordic-fog': {
+    name: 'Nordic Fog',
+    isPro: true,
+    isDark: false,
+    themeColor: '#ECEFF4',
+    previewBg: '#ECEFF4',
+    previewAccent: '#1E40AF',
+  },
+  'espresso-linen': {
+    name: 'Espresso Linen',
+    isPro: true,
+    isDark: false,
+    themeColor: '#F6F3EE',
+    previewBg: '#F6F3EE',
+    previewAccent: '#9A3412',
+  },
+  'deep-spruce': {
+    name: 'Deep Spruce',
+    isPro: true,
+    isDark: true,
+    themeColor: '#0D1614',
+    previewBg: '#0D1614',
+    previewAccent: '#10B981',
+  },
   'matcha-ceramic': {
     name: 'Matcha Ceramic',
     isPro: true,
@@ -194,14 +229,6 @@ export const THEME_META: Record<
     themeColor: '#FDF3F5',
     previewBg: '#FDF3F5',
     previewAccent: '#BE185D',
-  },
-  'retro-dmg': {
-    name: 'Retro DMG',
-    isPro: true,
-    isDark: false,
-    themeColor: '#CADC9F',
-    previewBg: '#CADC9F',
-    previewAccent: '#306230',
   },
   'obsidian-neon': {
     name: 'Obsidian Neon',

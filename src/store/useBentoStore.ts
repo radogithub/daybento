@@ -253,7 +253,9 @@ export function useBentoStore() {
   // Sync theme & sound engine
   useEffect(() => {
     soundEngine.setEnabled(state.settings.soundEnabled);
-    const theme = state.settings.theme;
+    const rawTheme = state.settings.theme as string;
+    const theme: ThemeId =
+      rawTheme in THEME_META ? (rawTheme as ThemeId) : 'cool-slate';
     document.documentElement.setAttribute('data-theme', theme);
     const meta = document.getElementById('theme-color-meta');
     if (meta) {

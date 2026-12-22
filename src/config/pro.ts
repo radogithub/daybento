@@ -10,7 +10,7 @@ export const PRO_PASS = {
   checkoutUrl:
     'https://buy.polar.sh/polar_cl_CpUH8iBRK4unQK9OvpuhmrO2ua8Y8UGOhbNhd1sn2wu',
   perks: [
-    '4 Collectible Themes (Matcha Ceramic, Sakura Cream, Retro DMG, Obsidian Neon)',
+    '7 Collectible Themes (Cool Graphite, Nordic Fog, Espresso Linen, Deep Spruce & more)',
     'Save & reload unlimited custom Meal Prep Templates',
     'Pantry Rollover Insights for bounced tasks',
     '.ICS Calendar Export for today’s packed Bento',
