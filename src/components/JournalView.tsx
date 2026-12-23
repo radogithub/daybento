@@ -1,11 +1,13 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  Briefcase,
   CalendarPlus,
   Copy,
   Crown,
   Download,
   FileSpreadsheet,
   Flame,
+  Image as ImageIcon,
   Lightbulb,
   Shield,
   Smartphone,
@@ -21,11 +23,13 @@ import {
 } from '../utils/time';
 import {
   buildDayReceiptText,
+  downloadFile,
   exportBackupJSON,
   exportDayICS,
   exportJournalCSV,
   parseBackupJSON,
 } from '../utils/export';
+import { downloadReceiptPNG } from '../utils/growth';
 
 interface JournalViewProps {
   snapshot: BentoStateSnapshot;
@@ -39,6 +43,7 @@ interface JournalViewProps {
     restShieldUsedToday: boolean;
   };
   canInstallPWA: boolean;
+  proActive: boolean;
   onInstallPWA: () => void;
   onActivateRestShield: () => void;
   onRestoreSnapshot: (snap: BentoStateSnapshot) => void;
@@ -52,6 +57,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
   todayBox,
   stats,
   canInstallPWA,
+  proActive,
   onInstallPWA,
   onActivateRestShield,
   onRestoreSnapshot,
@@ -68,7 +74,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
       ? Math.round((stats.totalSealedBlocks / stats.totalBlocks) * 100)
       : 0;
 
-  const { activeDays, avgSealedMinutes, flavorTotals } = useMemo(() => {
+  const { activeDays, avgSealedMinutes, flavorTotals, peakWindow, projectTotals } = useMemo(() => {
     let daysWithSeal = 0;
     const totals: Record<BlockFlavor, number> = {
       deep: 0,
@@ -76,6 +82,9 @@ export const JournalView: React.FC<JournalViewProps> = ({
       creative: 0,
       recharge: 0,
     };
+    const windows = { Morning: 0, Afternoon: 0, Evening: 0 };
+    const projMap = new Map<string, { minutes: number; blocks: number }>();
+
     for (const day of Object.values(snapshot.days)) {
       const sealed = [
         ...(day.archivedSealed ?? []),
@@ -84,6 +93,24 @@ export const JournalView: React.FC<JournalViewProps> = ({
       if (sealed.length > 0) daysWithSeal++;
       for (const b of sealed) {
         totals[b.flavor] += b.minutes;
+        if (b.sealedAt) {
+          const hr = new Date(b.sealedAt).getHours();
+          if (hr < 12) windows.Morning++;
+          else if (hr < 17) windows.Afternoon++;
+          else windows.Evening++;
+        }
+        if (b.project) {
+          const cur = projMap.get(b.project) ?? { minutes: 0, blocks: 0 };
+          cur.minutes += b.minutes;
+          cur.blocks += 1;
+          projMap.set(b.project, cur);
+        }
+      }
+    }
+    let bestWindow: { name: string; count: number } | null = null;
+    for (const [name, count] of Object.entries(windows)) {
+      if (count > 0 && (!bestWindow || count > bestWindow.count)) {
+        bestWindow = { name, count };
       }
     }
     return {
@@ -91,8 +118,13 @@ export const JournalView: React.FC<JournalViewProps> = ({
       avgSealedMinutes:
         daysWithSeal > 0 ? Math.round(stats.totalSealedMinutes / daysWithSeal) : 0,
       flavorTotals: totals,
+      peakWindow: bestWindow,
+      projectTotals: Array.from(projMap.entries()).sort((a, b) => b[1].minutes - a[1].minutes),
     };
   }, [snapshot.days, stats.totalSealedMinutes]);
+
+  const highBounceCount = snapshot.pantry.filter((p) => p.bouncedCount >= 3).length;
+  const burnoutAlert = highBounceCount >= 2 && flavorTotals.recharge === 0;
 
   const suggestedPresetHours =
     avgSealedMinutes <= 240 ? '4h' : avgSealedMinutes <= 360 ? '6h' : avgSealedMinutes <= 480 ? '8h' : '10h';
@@ -264,7 +296,19 @@ export const JournalView: React.FC<JournalViewProps> = ({
                 You seal an average of <strong>{formatMinutes(avgSealedMinutes)}</strong> across{' '}
                 {activeDays} active day{activeDays === 1 ? '' : 's'} — a{' '}
                 <strong>{suggestedPresetHours} box</strong> fits your real rhythm well.
+                {peakWindow && (
+                  <>
+                    {' '}
+                    Peak focus: <strong>{peakWindow.name}</strong> ({peakWindow.count} sealed).
+                  </>
+                )}
               </p>
+              {burnoutAlert && (
+                <p className="mt-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+                  Burnout Radar: {highBounceCount} tasks bounced 3+ times with zero Recharge blocks
+                  sealed — consider adding a 15m Break.
+                </p>
+              )}
             </div>
           </div>
 
@@ -301,6 +345,64 @@ export const JournalView: React.FC<JournalViewProps> = ({
         </section>
       )}
 
+      {/* Client / Project Time Summary (Pro) */}
+      {projectTotals.length > 0 && (
+        <section
+          className="rounded-2xl border p-4 space-y-3"
+          style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-1.5 text-sm font-bold">
+              <Briefcase className="h-4 w-4" />
+              Project & Client Hours
+              {!proActive && <Crown className="h-3.5 w-3.5 text-amber-500" />}
+            </h2>
+            <button
+              type="button"
+              onClick={() => {
+                if (!proActive) {
+                  onOpenPro();
+                  return;
+                }
+                const rows = [
+                  'project,sealed_blocks,sealed_minutes,hours',
+                  ...projectTotals.map(
+                    ([proj, v]) =>
+                      `"${proj.replace(/"/g, '""')}",${v.blocks},${v.minutes},${(v.minutes / 60).toFixed(2)}`
+                  ),
+                ];
+                downloadFile(
+                  `daybento-projects-${snapshot.lastActiveDate}.csv`,
+                  rows.join('\n'),
+                  'text/csv;charset=utf-8'
+                );
+                onNotify('Project hours CSV exported!');
+              }}
+              className="inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-bold"
+              style={{ borderColor: 'var(--border)' }}
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              Export CSV
+            </button>
+          </div>
+          <div className="space-y-1.5">
+            {projectTotals.map(([proj, v]) => (
+              <div
+                key={proj}
+                className="flex items-center justify-between rounded-xl px-3 py-2 text-xs"
+                style={{ backgroundColor: 'var(--surface-2)' }}
+              >
+                <span className="font-bold">#{proj}</span>
+                <span style={{ color: 'var(--text-muted)' }}>
+                  {v.blocks} block{v.blocks === 1 ? '' : 's'} •{' '}
+                  <strong>{formatMinutes(v.minutes)}</strong>
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Actions: Receipt, Calendar, Backup, Install */}
       <section
         className="rounded-2xl border p-4 space-y-3"
@@ -316,13 +418,26 @@ export const JournalView: React.FC<JournalViewProps> = ({
             style={{ borderColor: 'var(--border)' }}
           >
             <Copy className="h-3.5 w-3.5" />
-            Copy Today’s Bento Receipt
+            Copy Receipt Text
           </button>
 
           <button
             type="button"
             onClick={() => {
-              if (!snapshot.pro.unlocked) {
+              downloadReceiptPNG(todayBox, stats.streak);
+              onNotify('Visual Bento Receipt PNG downloaded!');
+            }}
+            className="flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-bold transition active:scale-95"
+            style={{ borderColor: 'var(--border)' }}
+          >
+            <ImageIcon className="h-3.5 w-3.5" />
+            Download Receipt Card (PNG)
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (!proActive) {
                 onOpenPro();
                 return;
               }
@@ -334,7 +449,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
           >
             <CalendarPlus className="h-3.5 w-3.5" />
             Export .ICS Calendar
-            {!snapshot.pro.unlocked && <Crown className="h-3 w-3 text-amber-500" />}
+            {!proActive && <Crown className="h-3 w-3 text-amber-500" />}
           </button>
 
           <button

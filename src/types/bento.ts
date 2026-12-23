@@ -27,6 +27,7 @@ export interface BentoBlock {
   createdAt: number;
   bouncedCount: number;
   routineId?: string;
+  project?: string;
 }
 
 export type RoutineRecurrence = 'daily' | 'weekly' | 'monthly' | 'yearly' | 'once';
@@ -60,6 +61,7 @@ export interface PantryItem {
   flavor: BlockFlavor;
   bouncedCount: number;
   createdAt: number;
+  project?: string;
 }
 
 export interface MealTemplate {
@@ -87,6 +89,7 @@ export interface ProState {
   unlocked: boolean;
   licenseKey?: string;
   activatedAt?: number;
+  trialStartedAt?: number;
 }
 
 export interface AppSettings {

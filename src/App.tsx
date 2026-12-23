@@ -15,6 +15,8 @@ import { AuthModal } from './components/AuthModal';
 import { ShrinkCapacityModal, TemplateConfirmModal } from './components/ConfirmModal';
 import { useCloudSync } from './hooks/useCloudSync';
 import { doesRoutineMatchDate } from './utils/schedule';
+import { isProActive } from './config/pro';
+import { parseSharedTemplateFromUrl } from './utils/growth';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -98,6 +100,22 @@ export function App() {
     return () => window.clearInterval(id);
   }, [store.routines, store.todayKey]);
 
+  // Handle ?template=... shared template URLs once hydrated
+  useEffect(() => {
+    if (!store.hydrated) return;
+    const shared = parseSharedTemplateFromUrl();
+    if (!shared) return;
+    window.history.replaceState({}, '', window.location.pathname);
+    if (store.todayBox.blocks.length > 0) {
+      setPendingTemplate(shared);
+    } else {
+      store.applyTemplate(shared, 'replace');
+      showToast(`Imported shared template "${shared.name}"!`);
+    }
+  }, [store.hydrated]);
+
+  const proActive = isProActive(store.state.pro);
+
   const triggerShake = () => {
     setOverflowShake(true);
     window.setTimeout(() => setOverflowShake(false), 420);
@@ -126,7 +144,7 @@ export function App() {
         streak={store.stats.streak}
         soundEnabled={store.state.settings.soundEnabled}
         theme={store.state.settings.theme}
-        proUnlocked={store.state.pro.unlocked}
+        proUnlocked={proActive}
         isSignedIn={Boolean(cloudSync.user)}
         syncStatus={cloudSync.syncStatus}
         onSelectCapacity={(cap) => {
@@ -186,7 +204,7 @@ export function App() {
             })}
           </nav>
 
-          {!store.state.pro.unlocked && (
+          {!proActive && (
             <button
               type="button"
               onClick={() => setProOpen(true)}
@@ -224,14 +242,25 @@ export function App() {
             )}
 
             <QuickPackBar
-              onPack={(title, minutes, flavor) => {
-                const res = store.addBlock(title, minutes, flavor);
+              todayKey={store.todayKey}
+              onPack={(title, minutes, flavor, project) => {
+                const res = store.addBlock(title, minutes, flavor, project);
                 if (!res.ok && res.reason === 'full') triggerShake();
                 return res;
               }}
-              onSendToPantry={(title, minutes, flavor) => {
-                store.addToPantry(title, minutes, flavor);
+              onSendToPantry={(title, minutes, flavor, project) => {
+                store.addToPantry(title, minutes, flavor, project);
                 showToast('Saved to Tomorrow’s Pantry!');
+              }}
+              onBulkImport={(items, target) => {
+                const res = store.importBulkBlocks(items, target);
+                if (res.packed + res.pantried === 0) {
+                  showToast('No matching tasks found to import.');
+                } else {
+                  showToast(
+                    `Imported ${res.packed} to Today${res.pantried ? ` & ${res.pantried} to Pantry` : ''}!`
+                  );
+                }
               }}
             />
 
@@ -259,6 +288,13 @@ export function App() {
               onReorder={store.reorderBlocks}
               onLoadSample={store.loadSampleBento}
               onRepackDay={store.repackDay}
+              hasPantryItems={store.state.pantry.length > 0}
+              onAutoPack={() => {
+                const count = store.autoPackFromPantry();
+                if (count === 0) {
+                  showToast('No Pantry items fit in remaining box space.');
+                }
+              }}
             />
           </div>
         )}
@@ -293,7 +329,7 @@ export function App() {
             pantry={store.state.pantry}
             customTemplates={store.state.templates}
             hasTodayBlocks={store.todayBox.blocks.length > 0}
-            proUnlocked={store.state.pro.unlocked}
+            proUnlocked={proActive}
             onPackToToday={(id) => {
               const res = store.packFromPantry(id);
               if (!res.ok && res.reason === 'full') triggerShake();
@@ -323,6 +359,7 @@ export function App() {
             todayBox={store.todayBox}
             stats={store.stats}
             canInstallPWA={Boolean(installEvent)}
+            proActive={proActive}
             onInstallPWA={handleInstallPWA}
             onActivateRestShield={store.activateRestShield}
             onRestoreSnapshot={store.restoreSnapshot}
@@ -472,11 +509,15 @@ export function App() {
 
       <ProModal
         open={proOpen}
-        proUnlocked={store.state.pro.unlocked}
+        pro={store.state.pro}
         onClose={() => setProOpen(false)}
         onUnlock={(key) => {
           store.unlockPro(key);
           showToast('Welcome to Pro Chef! All themes & tools unlocked.');
+        }}
+        onStartTrial={() => {
+          store.startProTrial();
+          showToast('7-Day Pro Trial activated! Enjoy all Pro features.');
         }}
       />
 

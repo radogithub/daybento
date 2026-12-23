@@ -28,7 +28,7 @@ interface BentoBlockProps {
   onDelete: (id: string) => void;
   onUpdate: (
     id: string,
-    patch: Partial<Pick<BentoBlockType, 'title' | 'minutes' | 'flavor'>>
+    patch: Partial<Pick<BentoBlockType, 'title' | 'minutes' | 'flavor' | 'project'>>
   ) => { ok: boolean };
   onMoveStep: (id: string, delta: -1 | 1) => void;
   onDragStart: (id: string) => void;
@@ -122,6 +122,14 @@ export const BentoBlock: React.FC<BentoBlockProps> = ({
               title="Rolled over from an earlier day"
             >
               ↻ {block.bouncedCount}×
+            </span>
+          )}
+          {block.project && (
+            <span
+              className="rounded-md px-1.5 py-0.5 text-[10px] font-semibold"
+              style={{ backgroundColor: 'var(--surface-2)', color: 'var(--text-muted)' }}
+            >
+              #{block.project}
             </span>
           )}
         </div>

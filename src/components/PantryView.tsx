@@ -5,6 +5,7 @@ import {
   Crown,
   Scissors,
   Search,
+  Share2,
   Sparkles,
   Trash2,
 } from 'lucide-react';
@@ -16,6 +17,7 @@ import {
 } from '../types/bento';
 import { BUILT_IN_TEMPLATES } from '../store/useBentoStore';
 import { isTemplatePro } from '../config/pro';
+import { buildShareTemplateUrl } from '../utils/growth';
 
 interface PantryViewProps {
   pantry: PantryItem[];
@@ -303,16 +305,35 @@ export const PantryView: React.FC<PantryViewProps> = ({
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-sm font-bold">{tpl.name}</h3>
-                    {!tpl.isBuiltIn && (
+                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => onDeleteTemplate(tpl.id)}
-                        className="text-rose-500 opacity-70 hover:opacity-100"
-                        aria-label="Delete template"
+                        onClick={async () => {
+                          const url = buildShareTemplateUrl(tpl);
+                          try {
+                            await navigator.clipboard.writeText(url);
+                            onNotify(`Copied share link for "${tpl.name}"!`);
+                          } catch {
+                            onNotify('Copy failed — link ready in address bar.');
+                          }
+                        }}
+                        className="opacity-65 hover:opacity-100"
+                        title="Copy shareable template link"
+                        aria-label={`Share ${tpl.name}`}
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Share2 className="h-3.5 w-3.5" />
                       </button>
-                    )}
+                      {!tpl.isBuiltIn && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteTemplate(tpl.id)}
+                          className="text-rose-500 opacity-70 hover:opacity-100"
+                          aria-label="Delete template"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <p className="mt-0.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
                     {tpl.description}

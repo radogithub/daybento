@@ -1,25 +1,34 @@
 import React, { useState } from 'react';
-import { Check, Crown, ExternalLink, KeyRound, X } from 'lucide-react';
-import { PRO_PASS } from '../config/pro';
+import { Check, Crown, ExternalLink, KeyRound, Sparkles, X } from 'lucide-react';
+import { ProState } from '../types/bento';
+import { PRO_PASS, getTrialDaysLeft, isTrialActive } from '../config/pro';
 
 interface ProModalProps {
   open: boolean;
-  proUnlocked: boolean;
+  pro: ProState;
   onClose: () => void;
   onUnlock: (licenseKey: string) => void;
+  onStartTrial: () => void;
 }
 
 export const ProModal: React.FC<ProModalProps> = ({
   open,
-  proUnlocked,
+  pro,
   onClose,
   onUnlock,
+  onStartTrial,
 }) => {
+  const [selectedPlan, setSelectedPlan] = useState<'monthly' | 'annual' | 'lifetime'>('annual');
   const [keyInput, setKeyInput] = useState('');
   const [error, setError] = useState('');
   const [verifying, setVerifying] = useState(false);
 
   if (!open) return null;
+
+  const trialActive = isTrialActive(pro);
+  const trialDaysLeft = getTrialDaysLeft(pro);
+  const canStartTrial = !pro.unlocked && !pro.trialStartedAt;
+  const currentPlan = PRO_PASS.plans.find((p) => p.id === selectedPlan) ?? PRO_PASS.plans[1];
 
   const handleActivate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -59,13 +68,13 @@ export const ProModal: React.FC<ProModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="pro-modal-title"
     >
       <div
-        className="relative w-full max-w-md rounded-3xl border p-6 shadow-2xl animate-bento-pop"
+        className="relative my-auto w-full max-w-md rounded-3xl border p-5 sm:p-6 shadow-2xl animate-bento-pop"
         style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
       >
         <button
@@ -86,24 +95,40 @@ export const ProModal: React.FC<ProModalProps> = ({
               {PRO_PASS.name}
             </h2>
             <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              {PRO_PASS.priceLabel} • {PRO_PASS.billingPeriod}
+              {PRO_PASS.billingPeriod}
             </p>
           </div>
         </div>
 
-        <ul className="mt-5 space-y-2.5 text-xs">
-          {PRO_PASS.perks.map((perk) => (
-            <li key={perk} className="flex items-start gap-2">
-              <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-              <span>{perk}</span>
-            </li>
-          ))}
-        </ul>
+        {/* Free vs Pro Comparison */}
+        <div
+          className="mt-4 rounded-2xl border p-3 text-[11px]"
+          style={{ backgroundColor: 'var(--surface-2)', borderColor: 'var(--border)' }}
+        >
+          <div className="mb-1.5 grid grid-cols-12 font-bold uppercase tracking-wider opacity-70">
+            <span className="col-span-8">Feature</span>
+            <span className="col-span-2 text-center">Free</span>
+            <span className="col-span-2 text-center text-amber-600 dark:text-amber-400">Pro</span>
+          </div>
+          <div className="space-y-1.5">
+            {PRO_PASS.comparison.map((row) => (
+              <div key={row.feature} className="grid grid-cols-12 items-center">
+                <span className="col-span-8 pr-2 font-medium">{row.feature}</span>
+                <span className="col-span-2 text-center">
+                  {row.free ? <Check className="mx-auto h-3.5 w-3.5 text-emerald-500" /> : '—'}
+                </span>
+                <span className="col-span-2 text-center">
+                  {row.pro ? <Check className="mx-auto h-3.5 w-3.5 text-emerald-500" /> : '—'}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
 
-        {proUnlocked ? (
+        {pro.unlocked ? (
           <div className="mt-5 space-y-3">
             <div className="rounded-2xl bg-emerald-500/15 p-3 text-center text-xs font-bold text-emerald-600 dark:text-emerald-400">
-              ✓ Pro Chef Pass is active on this device!
+              ✓ Pro Chef Pass is active on your account!
             </div>
             <button
               type="button"
@@ -115,7 +140,52 @@ export const ProModal: React.FC<ProModalProps> = ({
             </button>
           </div>
         ) : (
-          <div className="mt-5 space-y-3">
+          <div className="mt-4 space-y-3">
+            {trialActive && (
+              <div className="rounded-2xl bg-amber-500/15 px-3 py-2 text-center text-xs font-bold text-amber-700 dark:text-amber-300">
+                ✨ 7-Day Pro Trial active — {trialDaysLeft} day{trialDaysLeft === 1 ? '' : 's'} left
+              </div>
+            )}
+
+            {canStartTrial && (
+              <button
+                type="button"
+                onClick={() => {
+                  onStartTrial();
+                  onClose();
+                }}
+                className="flex w-full items-center justify-center gap-1.5 rounded-2xl border-2 border-amber-500/50 bg-amber-500/10 py-2.5 text-xs font-extrabold text-amber-700 transition hover:bg-amber-500/15 active:scale-95 dark:text-amber-300"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Start 7-Day Free Pro Trial (No Card Needed)
+              </button>
+            )}
+
+            {/* Plan Selector */}
+            <div className="grid grid-cols-3 gap-1.5">
+              {PRO_PASS.plans.map((p) => {
+                const active = selectedPlan === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setSelectedPlan(p.id)}
+                    className="rounded-xl border p-2 text-center transition"
+                    style={{
+                      backgroundColor: active ? 'var(--surface-2)' : 'transparent',
+                      borderColor: active ? 'var(--accent)' : 'var(--border)',
+                    }}
+                  >
+                    <div className="text-[11px] font-bold">{p.label}</div>
+                    <div className="text-xs font-black">{p.price}</div>
+                    <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                      {p.note}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
             <a
               href={PRO_PASS.checkoutUrl}
               target="_blank"
@@ -123,7 +193,9 @@ export const ProModal: React.FC<ProModalProps> = ({
               className="flex w-full items-center justify-center gap-2 rounded-2xl py-2.5 text-xs font-bold shadow-sm transition active:scale-95"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-text)' }}
             >
-              <span>Upgrade to Pro ({PRO_PASS.priceLabel} one-time)</span>
+              <span>
+                Upgrade to Pro ({currentPlan.price} {currentPlan.label})
+              </span>
               <ExternalLink className="h-3.5 w-3.5" />
             </a>
 

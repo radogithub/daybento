@@ -4,6 +4,7 @@ export interface ParsedQuickPack {
   title: string;
   minutes?: BlockSize;
   flavor?: BlockFlavor;
+  project?: string;
   hasTokens: boolean;
 }
 
@@ -31,7 +32,21 @@ export function parseQuickPack(raw: string): ParsedQuickPack {
 
   let minutes: BlockSize | undefined;
   let flavor: BlockFlavor | undefined;
+  let project: string | undefined;
   let hasTokens = false;
+
+  // Match #ProjectTag (excluding flavor tags)
+  const tagMatches = text.match(/#([a-zA-Z0-9_-]{2,24})/g);
+  if (tagMatches) {
+    for (const fullTag of tagMatches) {
+      const name = fullTag.slice(1);
+      if (/^(deep|admin|creative|recharge)$/i.test(name)) continue;
+      project = name;
+      hasTokens = true;
+      text = text.replace(fullTag, ' ').replace(/\s+/g, ' ').trim();
+      break;
+    }
+  }
 
   // Match explicit duration like "90m", "30 min", "1h", "1.5h"
   const durMatch = text.match(/(?:^|\s)(\d+(?:\.\d+)?)\s*(m|min|mins|h|hr|hrs)(?=\s|$)/i);
@@ -65,6 +80,7 @@ export function parseQuickPack(raw: string): ParsedQuickPack {
     title: text || raw.trim(),
     minutes,
     flavor,
+    project,
     hasTokens,
   };
 }

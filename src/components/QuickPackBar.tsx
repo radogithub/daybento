@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { ArchiveRestore, Coffee, Plus } from 'lucide-react';
+import { ArchiveRestore, CalendarPlus, Coffee, ListPlus, Plus } from 'lucide-react';
 import {
   BLOCK_SIZE_META,
   BlockFlavor,
@@ -7,22 +7,38 @@ import {
   FLAVOR_META,
 } from '../types/bento';
 import { parseQuickPack } from '../utils/quickParse';
+import { ParsedBulkItem, parseBrainDump, parseICSForDate } from '../utils/growth';
 
 interface QuickPackBarProps {
-  onPack: (title: string, minutes: BlockSize, flavor: BlockFlavor) => { ok: boolean; reason?: 'full' };
-  onSendToPantry: (title: string, minutes: BlockSize, flavor: BlockFlavor) => void;
+  todayKey: string;
+  onPack: (
+    title: string,
+    minutes: BlockSize,
+    flavor: BlockFlavor,
+    project?: string
+  ) => { ok: boolean; reason?: 'full' };
+  onSendToPantry: (title: string, minutes: BlockSize, flavor: BlockFlavor, project?: string) => void;
+  onBulkImport: (items: ParsedBulkItem[], target: 'today' | 'pantry') => void;
 }
 
 const SIZES: BlockSize[] = [15, 30, 60, 90];
 const FLAVORS: BlockFlavor[] = ['deep', 'admin', 'creative', 'recharge'];
 
-export const QuickPackBar: React.FC<QuickPackBarProps> = ({ onPack, onSendToPantry }) => {
+export const QuickPackBar: React.FC<QuickPackBarProps> = ({
+  todayKey,
+  onPack,
+  onSendToPantry,
+  onBulkImport,
+}) => {
   const [title, setTitle] = useState('');
   const [size, setSize] = useState<BlockSize>(30);
   const [flavor, setFlavor] = useState<BlockFlavor>('deep');
   const [overflowNotice, setOverflowNotice] = useState(false);
   const [emptyHint, setEmptyHint] = useState(false);
+  const [dumpOpen, setDumpOpen] = useState(false);
+  const [dumpText, setDumpText] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const icsInputRef = useRef<HTMLInputElement>(null);
 
   const parsed = useMemo(() => parseQuickPack(title), [title]);
   const effectiveSize = parsed.minutes ?? size;
@@ -36,13 +52,31 @@ export const QuickPackBar: React.FC<QuickPackBarProps> = ({ onPack, onSendToPant
       return;
     }
     setEmptyHint(false);
-    const res = onPack(parsed.title, effectiveSize, effectiveFlavor);
+    const res = onPack(parsed.title, effectiveSize, effectiveFlavor, parsed.project);
     if (res.ok) {
       setTitle('');
       setOverflowNotice(false);
     } else if (res.reason === 'full') {
       setOverflowNotice(true);
     }
+  };
+
+  const handleBulkSubmit = (target: 'today' | 'pantry') => {
+    const items = parseBrainDump(dumpText);
+    if (items.length === 0) return;
+    onBulkImport(items, target);
+    setDumpText('');
+    setDumpOpen(false);
+  };
+
+  const handleICSFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    const events = parseICSForDate(text, todayKey);
+    onBulkImport(events, 'today');
+    e.target.value = '';
+    setDumpOpen(false);
   };
 
   const handleAddBuffer = () => {
@@ -103,6 +137,7 @@ export const QuickPackBar: React.FC<QuickPackBarProps> = ({ onPack, onSendToPant
             <span style={{ color: 'var(--text-muted)' }}>
               Parsed: <strong>{parsed.title}</strong> • {effectiveSize}m •{' '}
               {FLAVOR_META[effectiveFlavor].emoji} {FLAVOR_META[effectiveFlavor].label}
+              {parsed.project ? ` • #${parsed.project}` : ''}
             </span>
           ) : (
             <span />
@@ -171,8 +206,77 @@ export const QuickPackBar: React.FC<QuickPackBarProps> = ({ onPack, onSendToPant
             <Coffee className="h-3 w-3 text-emerald-500" />
             <span>+15m Break</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setDumpOpen((o) => !o)}
+            className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition hover:opacity-85 active:scale-95"
+            style={{
+              borderColor: dumpOpen ? 'var(--accent)' : 'var(--border)',
+              color: dumpOpen ? 'var(--accent)' : 'var(--text-muted)',
+            }}
+            title="Paste multi-line brain dump or import .ICS calendar meetings"
+          >
+            <ListPlus className="h-3 w-3" />
+            <span>Brain Dump</span>
+          </button>
         </div>
       </div>
+
+      {/* Multi-Line Brain Dump & .ICS Calendar Import Drawer */}
+      {dumpOpen && (
+        <div
+          className="mt-3 rounded-2xl border p-3 space-y-2.5 animate-bento-pop"
+          style={{ backgroundColor: 'var(--surface-2)', borderColor: 'var(--border)' }}
+        >
+          <textarea
+            rows={3}
+            value={dumpText}
+            onChange={(e) => setDumpText(e.target.value)}
+            placeholder={'Paste tasks (one per line):\nWrite proposal 60m #Acme\nReply emails 15m admin'}
+            className="w-full rounded-xl border px-3 py-2 text-xs outline-none"
+            style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={!dumpText.trim()}
+                onClick={() => handleBulkSubmit('today')}
+                className="rounded-xl px-3 py-1.5 text-xs font-bold disabled:opacity-40"
+                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-text)' }}
+              >
+                Pack Fitting to Today
+              </button>
+              <button
+                type="button"
+                disabled={!dumpText.trim()}
+                onClick={() => handleBulkSubmit('pantry')}
+                className="rounded-xl border px-3 py-1.5 text-xs font-bold disabled:opacity-40"
+                style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+              >
+                Send All to Pantry
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => icsInputRef.current?.click()}
+              className="inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold"
+              style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+              title="Import today's meetings from a .ics calendar file"
+            >
+              <CalendarPlus className="h-3.5 w-3.5" />
+              Import .ICS Meetings
+            </button>
+            <input
+              ref={icsInputRef}
+              type="file"
+              accept=".ics,text/calendar"
+              onChange={handleICSFile}
+              className="hidden"
+            />
+          </div>
+        </div>
+      )}
 
       {/* Playful Overflow Guardrail */}
       {overflowNotice && (

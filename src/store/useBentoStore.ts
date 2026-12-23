@@ -463,7 +463,7 @@ export function useBentoStore() {
   );
 
   const addBlock = useCallback(
-    (title: string, minutes: BlockSize, flavor: BlockFlavor): CapacityResult => {
+    (title: string, minutes: BlockSize, flavor: BlockFlavor, project?: string): CapacityResult => {
       const trimmed = title.trim();
       if (!trimmed) return { ok: false };
 
@@ -487,6 +487,7 @@ export function useBentoStore() {
         sealed: false,
         createdAt: Date.now(),
         bouncedCount: 0,
+        project: project?.trim() || undefined,
       };
 
       setState((prev) => {
@@ -511,23 +512,27 @@ export function useBentoStore() {
     [todayKey]
   );
 
-  const addToPantry = useCallback((title: string, minutes: BlockSize, flavor: BlockFlavor) => {
-    const trimmed = title.trim();
-    if (!trimmed) return;
-    soundEngine.playWhoosh();
-    const item: PantryItem = {
-      id: uid(),
-      title: trimmed,
-      minutes,
-      flavor,
-      bouncedCount: 0,
-      createdAt: Date.now(),
-    };
-    setState((prev) => ({
-      ...prev,
-      pantry: [item, ...prev.pantry],
-    }));
-  }, []);
+  const addToPantry = useCallback(
+    (title: string, minutes: BlockSize, flavor: BlockFlavor, project?: string) => {
+      const trimmed = title.trim();
+      if (!trimmed) return;
+      soundEngine.playWhoosh();
+      const item: PantryItem = {
+        id: uid(),
+        title: trimmed,
+        minutes,
+        flavor,
+        bouncedCount: 0,
+        createdAt: Date.now(),
+        project: project?.trim() || undefined,
+      };
+      setState((prev) => ({
+        ...prev,
+        pantry: [item, ...prev.pantry],
+      }));
+    },
+    []
+  );
 
   const toggleSealBlock = useCallback(
     (blockId: string, origin?: { x: number; y: number }) => {
@@ -571,7 +576,7 @@ export function useBentoStore() {
   const updateBlock = useCallback(
     (
       blockId: string,
-      patch: Partial<Pick<BentoBlock, 'title' | 'minutes' | 'flavor'>>
+      patch: Partial<Pick<BentoBlock, 'title' | 'minutes' | 'flavor' | 'project'>>
     ): CapacityResult => {
       const day = stateRef.current.days[todayKey];
       if (!day) return { ok: false };
@@ -651,6 +656,7 @@ export function useBentoStore() {
           flavor: target.flavor,
           bouncedCount: target.bouncedCount + 1,
           createdAt: target.createdAt,
+          project: target.project,
         };
         return {
           ...prev,
@@ -695,6 +701,7 @@ export function useBentoStore() {
         sealed: false,
         createdAt: item.createdAt,
         bouncedCount: item.bouncedCount,
+        project: item.project,
       };
 
       setState((prev) => {
@@ -1445,6 +1452,157 @@ export function useBentoStore() {
     return unsealed.length;
   }, [todayKey]);
 
+  const startProTrial = useCallback(() => {
+    if (stateRef.current.pro.unlocked || stateRef.current.pro.trialStartedAt) return;
+    soundEngine.playSeal();
+    burstConfetti();
+    setState((prev) => ({
+      ...prev,
+      pro: { ...prev.pro, trialStartedAt: Date.now() },
+    }));
+  }, []);
+
+  const autoPackFromPantry = useCallback((): number => {
+    const prevSnap = stateRef.current;
+    const day = prevSnap.days[todayKey] ?? {
+      date: todayKey,
+      capacityMinutes: prevSnap.settings.defaultCapacity,
+      blocks: [],
+    };
+    let used = day.blocks.reduce((s, b) => s + b.minutes, 0);
+    const remaining = day.capacityMinutes - used;
+    if (remaining < 15 || prevSnap.pantry.length === 0) return 0;
+
+    // Prioritize higher bouncedCount first, then older items
+    const sorted = [...prevSnap.pantry].sort((a, b) => b.bouncedCount - a.bouncedCount);
+    const packedIds = new Set<string>();
+    const newBlocks: BentoBlock[] = [];
+
+    for (const item of sorted) {
+      if (used + item.minutes <= day.capacityMinutes) {
+        used += item.minutes;
+        packedIds.add(item.id);
+        newBlocks.push({
+          id: uid(),
+          title: item.title,
+          minutes: item.minutes,
+          flavor: item.flavor,
+          sealed: false,
+          createdAt: item.createdAt,
+          bouncedCount: item.bouncedCount,
+          project: item.project,
+        });
+      }
+    }
+
+    if (newBlocks.length === 0) return 0;
+    soundEngine.playPack();
+    setUndoEntry({
+      label: `Auto-packed ${newBlocks.length} block${newBlocks.length === 1 ? '' : 's'}`,
+      snapshot: prevSnap,
+    });
+
+    setState((prev) => {
+      const curDay = prev.days[todayKey] ?? {
+        date: todayKey,
+        capacityMinutes: prev.settings.defaultCapacity,
+        blocks: [],
+      };
+      return {
+        ...prev,
+        pantry: prev.pantry.filter((p) => !packedIds.has(p.id)),
+        days: {
+          ...prev.days,
+          [todayKey]: {
+            ...curDay,
+            blocks: [...curDay.blocks, ...newBlocks],
+          },
+        },
+      };
+    });
+
+    return newBlocks.length;
+  }, [todayKey]);
+
+  const importBulkBlocks = useCallback(
+    (
+      items: Array<{ title: string; minutes: BlockSize; flavor: BlockFlavor; project?: string }>,
+      target: 'today' | 'pantry' = 'today'
+    ): { packed: number; pantried: number } => {
+      if (items.length === 0) return { packed: 0, pantried: 0 };
+      const prevSnap = stateRef.current;
+      const day = prevSnap.days[todayKey] ?? {
+        date: todayKey,
+        capacityMinutes: prevSnap.settings.defaultCapacity,
+        blocks: [],
+      };
+
+      let used = day.blocks.reduce((s, b) => s + b.minutes, 0);
+      const todayAdded: BentoBlock[] = [];
+      const pantryAdded: PantryItem[] = [];
+
+      for (const it of items) {
+        const clean = it.title.trim();
+        if (!clean) continue;
+        if (target === 'today' && used + it.minutes <= day.capacityMinutes) {
+          used += it.minutes;
+          todayAdded.push({
+            id: uid(),
+            title: clean,
+            minutes: it.minutes,
+            flavor: it.flavor,
+            sealed: false,
+            createdAt: Date.now(),
+            bouncedCount: 0,
+            project: it.project,
+          });
+        } else {
+          pantryAdded.push({
+            id: uid(),
+            title: clean,
+            minutes: it.minutes,
+            flavor: it.flavor,
+            bouncedCount: 0,
+            createdAt: Date.now(),
+            project: it.project,
+          });
+        }
+      }
+
+      if (todayAdded.length === 0 && pantryAdded.length === 0) {
+        return { packed: 0, pantried: 0 };
+      }
+
+      soundEngine.playPack();
+      setUndoEntry({
+        label: `Imported ${todayAdded.length + pantryAdded.length} tasks`,
+        snapshot: prevSnap,
+      });
+
+      setState((prev) => {
+        const curDay = prev.days[todayKey] ?? {
+          date: todayKey,
+          capacityMinutes: prev.settings.defaultCapacity,
+          blocks: [],
+        };
+        return {
+          ...prev,
+          pantry: pantryAdded.length > 0 ? [...pantryAdded, ...prev.pantry] : prev.pantry,
+          days: {
+            ...prev.days,
+            [todayKey]: {
+              ...curDay,
+              blocks: [...curDay.blocks, ...todayAdded],
+            },
+          },
+        };
+      });
+
+      return { packed: todayAdded.length, pantried: pantryAdded.length };
+    },
+    [todayKey]
+  );
+
   const resetAllLocalData = useCallback(() => {
     soundEngine.playTap();
     setUndoEntry({ label: 'Reset local Bento data', snapshot: stateRef.current });
@@ -1490,6 +1648,9 @@ export function useBentoStore() {
     setTheme,
     activateRestShield,
     unlockPro,
+    startProTrial,
+    autoPackFromPantry,
+    importBulkBlocks,
     restoreSnapshot,
     applyRemoteSnapshot,
     addRoutine,

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArchiveRestore, Sparkles } from 'lucide-react';
+import { ArchiveRestore, Sparkles, Wand2 } from 'lucide-react';
 import { BentoBlock as BentoBlockType, CapacityPreset } from '../types/bento';
 import { BentoBlock } from './BentoBlock';
 import { formatMinutes } from '../utils/time';
@@ -15,12 +15,14 @@ interface BentoTrayProps {
   onDelete: (id: string) => void;
   onUpdate: (
     id: string,
-    patch: Partial<Pick<BentoBlockType, 'title' | 'minutes' | 'flavor'>>
+    patch: Partial<Pick<BentoBlockType, 'title' | 'minutes' | 'flavor' | 'project'>>
   ) => { ok: boolean };
   onMoveStep: (id: string, delta: -1 | 1) => void;
   onReorder: (fromId: string, toId: string) => void;
   onLoadSample: () => void;
   onRepackDay: () => void;
+  hasPantryItems: boolean;
+  onAutoPack: () => void;
 }
 
 export const BentoTray: React.FC<BentoTrayProps> = ({
@@ -37,6 +39,8 @@ export const BentoTray: React.FC<BentoTrayProps> = ({
   onReorder,
   onLoadSample,
   onRepackDay,
+  hasPantryItems,
+  onAutoPack,
 }) => {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const remaining = Math.max(0, capacityMinutes - packedMinutes);
@@ -110,22 +114,39 @@ export const BentoTray: React.FC<BentoTrayProps> = ({
         )}
       </div>
 
-      {blocks.some((b) => !b.sealed) && (
-        <div className="mt-3 flex justify-end">
-          <button
-            type="button"
-            onClick={onRepackDay}
-            className="inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-semibold transition hover:opacity-85 active:scale-95"
-            style={{
-              backgroundColor: 'var(--surface)',
-              borderColor: 'var(--border)',
-              color: 'var(--text-muted)',
-            }}
-            title="Move unsealed blocks to Tomorrow’s Pantry (keeps sealed blocks)"
-          >
-            <ArchiveRestore className="h-3 w-3" />
-            Re-pack unsealed to Pantry
-          </button>
+      {(blocks.some((b) => !b.sealed) || (hasPantryItems && remaining >= 15)) && (
+        <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+          {hasPantryItems && remaining >= 15 && (
+            <button
+              type="button"
+              onClick={onAutoPack}
+              className="inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition hover:opacity-85 active:scale-95"
+              style={{
+                backgroundColor: 'var(--surface)',
+                borderColor: 'var(--border)',
+              }}
+              title="Automatically pack fitting Pantry items into remaining space"
+            >
+              <Wand2 className="h-3 w-3 text-amber-500" />
+              Auto-Pack from Pantry
+            </button>
+          )}
+          {blocks.some((b) => !b.sealed) && (
+            <button
+              type="button"
+              onClick={onRepackDay}
+              className="inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-semibold transition hover:opacity-85 active:scale-95"
+              style={{
+                backgroundColor: 'var(--surface)',
+                borderColor: 'var(--border)',
+                color: 'var(--text-muted)',
+              }}
+              title="Move unsealed blocks to Tomorrow’s Pantry (keeps sealed blocks)"
+            >
+              <ArchiveRestore className="h-3 w-3" />
+              Re-pack unsealed to Pantry
+            </button>
+          )}
         </div>
       )}
     </div>
