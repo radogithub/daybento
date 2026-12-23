@@ -864,7 +864,7 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
                 }`}
                 style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
               >
-                <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="flex w-full items-start gap-2.5 min-w-0 sm:w-auto sm:flex-1 sm:items-center">
                   <span
                     className="hidden sm:inline-flex cursor-grab p-0.5 opacity-35 hover:opacity-80 active:cursor-grabbing"
                     title="Drag to reorder"
@@ -872,7 +872,7 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
                     <GripVertical className="h-4 w-4" />
                   </span>
                   <span
-                    className="text-[11px] font-extrabold tabular-nums w-5 text-center shrink-0"
+                    className="mt-1 sm:mt-0 text-[11px] font-extrabold tabular-nums w-5 text-center shrink-0"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     #{idx + 1}
@@ -883,8 +883,8 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
                   >
                     {meta.emoji}
                   </span>
-                  <div className="min-w-0">
-                    <p className="break-words text-sm font-semibold">{item.title}</p>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold leading-snug">{item.title}</p>
                     <div
                       className="flex flex-wrap items-center gap-1.5 text-[11px]"
                       style={{ color: 'var(--text-muted)' }}
@@ -907,7 +907,7 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex w-full flex-wrap items-center justify-end gap-1.5 sm:w-auto">
                   <button
                     type="button"
                     disabled={idx === 0}

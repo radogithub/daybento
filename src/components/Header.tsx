@@ -97,11 +97,14 @@ export const Header: React.FC<HeaderProps> = ({
                 setCapOpen((o) => !o);
                 setThemeOpen(false);
               }}
-              className="flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition active:scale-95"
+              className="flex items-center gap-1 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition active:scale-95"
               style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
               title="Set daily capacity budget"
             >
-              <span>{currentCap.label} Box</span>
+              <span>
+                {currentCap.label}
+                <span className="hidden sm:inline"> Box</span>
+              </span>
               <ChevronDown className="h-3.5 w-3.5 opacity-70" />
             </button>
 
