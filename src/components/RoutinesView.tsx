@@ -1,7 +1,12 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Bell,
+  Calendar as CalendarIcon,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
   PauseCircle,
   PlayCircle,
   Plus,
@@ -15,8 +20,16 @@ import {
   BlockSize,
   FLAVOR_META,
   RoutineItem,
+  RoutineRecurrence,
 } from '../types/bento';
-import { formatMinutes } from '../utils/time';
+import { formatFriendlyDate, formatMinutes, getTodayKey } from '../utils/time';
+import {
+  MONTH_SHORT,
+  WEEKDAY_SHORT,
+  doesRoutineMatchDate,
+  formatRecurrenceLabel,
+  getMonthGrid,
+} from '../utils/schedule';
 
 interface RoutinesViewProps {
   routines: RoutineItem[];
@@ -24,8 +37,12 @@ interface RoutinesViewProps {
   onAddRoutine: (
     title: string,
     minutes: BlockSize,
-    flavor: BlockFlavor
-  ) => { ok: boolean; packedToday: boolean };
+    flavor: BlockFlavor,
+    schedule?: Pick<
+      RoutineItem,
+      'recurrence' | 'weekdays' | 'dayOfMonth' | 'targetDate' | 'reminderTime'
+    >
+  ) => { ok: boolean; packedToday: boolean; scheduledForLater: boolean };
   onToggleRoutine: (id: string) => void;
   onDeleteRoutine: (id: string) => void;
   onPackToToday: (id: string) => { ok: boolean; reason?: 'full' };
@@ -35,11 +52,25 @@ interface RoutinesViewProps {
 const SIZES: BlockSize[] = [15, 30, 60, 90];
 const FLAVORS: BlockFlavor[] = ['deep', 'admin', 'creative', 'recharge'];
 
-const STARTER_ROUTINES: Array<{ title: string; minutes: BlockSize; flavor: BlockFlavor }> = [
-  { title: 'Check emails & messages', minutes: 15, flavor: 'admin' },
-  { title: 'Gym / Workout', minutes: 60, flavor: 'recharge' },
-  { title: 'Meditation & breathwork', minutes: 15, flavor: 'recharge' },
-  { title: 'Focused reading', minutes: 30, flavor: 'deep' },
+const RECURRENCE_OPTIONS: Array<{ id: RoutineRecurrence; label: string }> = [
+  { id: 'daily', label: 'Daily' },
+  { id: 'weekly', label: 'Weekly' },
+  { id: 'monthly', label: 'Monthly' },
+  { id: 'yearly', label: 'Yearly' },
+  { id: 'once', label: 'One-Time' },
+];
+
+const STARTER_ROUTINES: Array<{
+  title: string;
+  minutes: BlockSize;
+  flavor: BlockFlavor;
+  recurrence: RoutineRecurrence;
+  dayOfMonth?: number;
+}> = [
+  { title: 'Check emails & messages', minutes: 15, flavor: 'admin', recurrence: 'daily' },
+  { title: 'Gym / Workout', minutes: 60, flavor: 'recharge', recurrence: 'daily' },
+  { title: 'Meditation & breathwork', minutes: 15, flavor: 'recharge', recurrence: 'daily' },
+  { title: 'Monthly bills & budget review', minutes: 30, flavor: 'admin', recurrence: 'monthly', dayOfMonth: 1 },
 ];
 
 export const RoutinesView: React.FC<RoutinesViewProps> = ({
@@ -51,38 +82,70 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
   onPackToToday,
   onNotify,
 }) => {
+  const todayKey = getTodayKey();
+  const [ty, tm, td] = todayKey.split('-').map(Number);
+
+  const [viewYear, setViewYear] = useState(ty);
+  const [viewMonth, setViewMonth] = useState(tm - 1);
+  const [selectedDate, setSelectedDate] = useState(todayKey);
+  const [showCalendar, setShowCalendar] = useState(true);
+
   const [title, setTitle] = useState('');
   const [minutes, setMinutes] = useState<BlockSize>(30);
   const [flavor, setFlavor] = useState<BlockFlavor>('deep');
+  const [recurrence, setRecurrence] = useState<RoutineRecurrence>('daily');
+  const [weekdays, setWeekdays] = useState<number[]>([new Date().getDay()]);
+  const [dayOfMonth, setDayOfMonth] = useState<number>(td || 1);
+  const [targetDate, setTargetDate] = useState<string>(todayKey);
+  const [reminderTime, setReminderTime] = useState<string>('');
+  const [notifPerm, setNotifPerm] = useState<NotificationPermission | 'unsupported'>(() =>
+    typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
+  );
 
   const activeRoutines = routines.filter((r) => r.enabled);
-  const totalDailyMinutes = activeRoutines.reduce((sum, r) => sum + r.minutes, 0);
+  const dailyMinutes = activeRoutines
+    .filter((r) => (r.recurrence ?? 'daily') === 'daily')
+    .reduce((sum, r) => sum + r.minutes, 0);
+
+  const monthCells = useMemo(() => getMonthGrid(viewYear, viewMonth), [viewYear, viewMonth]);
+
+  const selectedDateRoutines = useMemo(
+    () => routines.filter((r) => doesRoutineMatchDate(r, selectedDate)),
+    [routines, selectedDate]
+  );
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-    const res = onAddRoutine(title, minutes, flavor);
+    const res = onAddRoutine(title, minutes, flavor, {
+      recurrence,
+      weekdays: recurrence === 'weekly' ? weekdays : undefined,
+      dayOfMonth: recurrence === 'monthly' ? dayOfMonth : undefined,
+      targetDate: recurrence === 'once' || recurrence === 'yearly' ? targetDate : undefined,
+      reminderTime: reminderTime || undefined,
+    });
     if (res.ok) {
       setTitle('');
-      onNotify(
-        res.packedToday
-          ? 'Added to Routines & packed into Today’s Bento!'
-          : 'Added to Routines! Today’s Bento is full — it will auto-pack tomorrow.'
-      );
+      if (res.scheduledForLater) {
+        onNotify('Scheduled! It will auto-pack into Today’s Bento on that date.');
+      } else if (res.packedToday) {
+        onNotify('Added & packed into Today’s Bento!');
+      } else {
+        onNotify('Saved! Today’s Bento is full — it will auto-pack when space opens.');
+      }
     }
   };
 
-  const handleQuickStarter = (item: {
-    title: string;
-    minutes: BlockSize;
-    flavor: BlockFlavor;
-  }) => {
-    const res = onAddRoutine(item.title, item.minutes, item.flavor);
+  const handleQuickStarter = (item: (typeof STARTER_ROUTINES)[number]) => {
+    const res = onAddRoutine(item.title, item.minutes, item.flavor, {
+      recurrence: item.recurrence,
+      dayOfMonth: item.dayOfMonth,
+    });
     if (res.ok) {
       onNotify(
         res.packedToday
-          ? `"${item.title}" added to Routines & Today’s Bento!`
-          : `"${item.title}" added to Routines!`
+          ? `"${item.title}" added & packed into Today!`
+          : `"${item.title}" added to Schedule!`
       );
     }
   };
@@ -96,31 +159,226 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
     }
   };
 
+  const handlePrevMonth = () => {
+    if (viewMonth === 0) {
+      setViewMonth(11);
+      setViewYear((y) => y - 1);
+    } else {
+      setViewMonth((m) => m - 1);
+    }
+  };
+
+  const handleNextMonth = () => {
+    if (viewMonth === 11) {
+      setViewMonth(0);
+      setViewYear((y) => y + 1);
+    } else {
+      setViewMonth((m) => m + 1);
+    }
+  };
+
+  const toggleWeekday = (dow: number) => {
+    setWeekdays((prev) =>
+      prev.includes(dow) ? (prev.length > 1 ? prev.filter((d) => d !== dow) : prev) : [...prev, dow]
+    );
+  };
+
+  const requestNotifications = async () => {
+    if (typeof Notification === 'undefined') return;
+    const perm = await Notification.requestPermission();
+    setNotifPerm(perm);
+    if (perm === 'granted') {
+      onNotify('Reminder alerts enabled!');
+    }
+  };
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Header */}
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-base font-bold flex items-center gap-1.5">
+          <h2 className="flex items-center gap-1.5 text-base font-bold">
             <Repeat className="h-4 w-4" />
-            Daily Routines
+            Routines & Calendar
           </h2>
           <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-            Define your everyday tasks once. Enabled routines are automatically packed into
-            Today’s Bento each day.
+            Schedule one-time dates or daily, weekly, monthly & yearly tasks — they auto-pack on
+            their due day.
           </p>
         </div>
-        {routines.length > 0 && (
-          <span
-            className="rounded-full px-2.5 py-0.5 text-xs font-bold"
-            style={{ backgroundColor: 'var(--surface-2)' }}
+
+        <div className="flex items-center gap-2">
+          {notifPerm === 'default' && routines.some((r) => r.reminderTime) && (
+            <button
+              type="button"
+              onClick={() => void requestNotifications()}
+              className="inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold"
+              style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+            >
+              <Bell className="h-3 w-3 text-amber-500" />
+              Enable Alerts
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowCalendar((s) => !s)}
+            className="inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-bold transition"
+            style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
           >
-            {activeRoutines.length} active • {formatMinutes(totalDailyMinutes)}/day
-          </span>
-        )}
+            <CalendarIcon className="h-3.5 w-3.5" />
+            {showCalendar ? 'Hide Calendar' : 'Show Calendar'}
+          </button>
+          {dailyMinutes > 0 && (
+            <span
+              className="rounded-full px-2.5 py-0.5 text-xs font-bold"
+              style={{ backgroundColor: 'var(--surface-2)' }}
+            >
+              {formatMinutes(dailyMinutes)}/day
+            </span>
+          )}
+        </div>
       </div>
 
-      {/* Add Routine Form */}
+      {/* Interactive Monthly Calendar */}
+      {showCalendar && (
+        <section
+          className="rounded-3xl border p-4 shadow-sm space-y-3"
+          style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+        >
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold">
+              {MONTH_SHORT[viewMonth]} {viewYear}
+            </h3>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setViewYear(ty);
+                  setViewMonth(tm - 1);
+                  setSelectedDate(todayKey);
+                }}
+                className="rounded-lg border px-2 py-1 text-[11px] font-bold"
+                style={{ borderColor: 'var(--border)' }}
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                onClick={handlePrevMonth}
+                className="flex h-7 w-7 items-center justify-center rounded-lg border"
+                style={{ borderColor: 'var(--border)' }}
+                aria-label="Previous month"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleNextMonth}
+                className="flex h-7 w-7 items-center justify-center rounded-lg border"
+                style={{ borderColor: 'var(--border)' }}
+                aria-label="Next month"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold uppercase opacity-60">
+            {WEEKDAY_SHORT.map((d) => (
+              <div key={d}>{d}</div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-7 gap-1">
+            {monthCells.map((cell) => {
+              const isSelected = cell.dateKey === selectedDate;
+              const isToday = cell.dateKey === todayKey;
+              const hasScheduled = routines.some(
+                (r) =>
+                  r.enabled &&
+                  (r.recurrence ?? 'daily') !== 'daily' &&
+                  doesRoutineMatchDate(r, cell.dateKey)
+              );
+              return (
+                <button
+                  key={cell.dateKey}
+                  type="button"
+                  onClick={() => {
+                    setSelectedDate(cell.dateKey);
+                    setTargetDate(cell.dateKey);
+                  }}
+                  className={`relative flex h-9 flex-col items-center justify-center rounded-xl text-xs font-bold transition ${
+                    cell.inMonth ? '' : 'opacity-35'
+                  }`}
+                  style={{
+                    backgroundColor: isSelected ? 'var(--accent)' : 'transparent',
+                    color: isSelected ? 'var(--accent-text)' : 'var(--text)',
+                    outline: isToday && !isSelected ? '1.5px solid var(--accent)' : 'none',
+                  }}
+                >
+                  <span>{cell.day}</span>
+                  {hasScheduled && (
+                    <span
+                      className="mt-0.5 h-1 w-1 rounded-full"
+                      style={{
+                        backgroundColor: isSelected ? 'var(--accent-text)' : 'var(--accent)',
+                      }}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Selected Date Agenda */}
+          <div
+            className="rounded-2xl border p-3 space-y-2"
+            style={{ backgroundColor: 'var(--surface-2)', borderColor: 'var(--border)' }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold">
+                {selectedDate === todayKey ? 'Today' : formatFriendlyDate(selectedDate)} (
+                {selectedDateRoutines.length} scheduled)
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setRecurrence('once');
+                  setTargetDate(selectedDate);
+                }}
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold"
+                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-text)' }}
+              >
+                <Plus className="h-3 w-3" />
+                Schedule for this date
+              </button>
+            </div>
+            {selectedDateRoutines.length === 0 ? (
+              <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                No routines or reminders scheduled for this date.
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {selectedDateRoutines.map((r) => (
+                  <span
+                    key={r.id}
+                    className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold"
+                    style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+                  >
+                    <span>{FLAVOR_META[r.flavor].emoji}</span>
+                    <span>{r.title}</span>
+                    <span style={{ color: 'var(--text-muted)' }}>
+                      {r.minutes}m{r.reminderTime ? ` • ${r.reminderTime}` : ''}
+                    </span>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Add Routine / Reminder Form */}
       <form
         onSubmit={handleSubmit}
         className="rounded-3xl border p-4 shadow-sm space-y-3"
@@ -131,7 +389,7 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Add a daily routine…"
+            placeholder="Add a routine or reminder…"
             maxLength={120}
             className="flex-1 rounded-2xl border px-3.5 py-2.5 text-sm outline-none transition focus:ring-2"
             style={{ backgroundColor: 'var(--surface-2)', borderColor: 'var(--border)' }}
@@ -143,12 +401,107 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
             style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-text)' }}
           >
             <Plus className="h-4 w-4" />
-            Add Routine
+            Save Schedule
           </button>
         </div>
 
+        {/* Recurrence Selector */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-bold mr-1" style={{ color: 'var(--text-muted)' }}>
+            Repeat:
+          </span>
+          {RECURRENCE_OPTIONS.map((opt) => {
+            const active = recurrence === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setRecurrence(opt.id)}
+                className="rounded-xl border px-2.5 py-1 text-xs font-bold transition"
+                style={{
+                  backgroundColor: active ? 'var(--accent)' : 'var(--surface-2)',
+                  color: active ? 'var(--accent-text)' : 'var(--text-muted)',
+                  borderColor: active ? 'var(--accent)' : 'var(--border)',
+                }}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Conditional Schedule Details */}
+        <div className="flex flex-wrap items-center gap-3">
+          {recurrence === 'weekly' && (
+            <div className="flex flex-wrap items-center gap-1">
+              {WEEKDAY_SHORT.map((lbl, idx) => {
+                const active = weekdays.includes(idx);
+                return (
+                  <button
+                    key={lbl}
+                    type="button"
+                    onClick={() => toggleWeekday(idx)}
+                    className="rounded-lg border px-2 py-1 text-[11px] font-bold"
+                    style={{
+                      backgroundColor: active ? 'var(--accent)' : 'var(--surface-2)',
+                      color: active ? 'var(--accent-text)' : 'var(--text-muted)',
+                      borderColor: active ? 'var(--accent)' : 'var(--border)',
+                    }}
+                  >
+                    {lbl}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {recurrence === 'monthly' && (
+            <label className="flex items-center gap-2 text-xs font-semibold">
+              <span style={{ color: 'var(--text-muted)' }}>Day of month:</span>
+              <input
+                type="number"
+                min={1}
+                max={31}
+                value={dayOfMonth}
+                onChange={(e) =>
+                  setDayOfMonth(Math.min(31, Math.max(1, Number(e.target.value) || 1)))
+                }
+                className="w-16 rounded-xl border px-2.5 py-1 text-xs font-bold"
+                style={{ backgroundColor: 'var(--surface-2)', borderColor: 'var(--border)' }}
+              />
+            </label>
+          )}
+
+          {(recurrence === 'once' || recurrence === 'yearly') && (
+            <label className="flex items-center gap-2 text-xs font-semibold">
+              <span style={{ color: 'var(--text-muted)' }}>
+                {recurrence === 'yearly' ? 'Annual date:' : 'Date:'}
+              </span>
+              <input
+                type="date"
+                value={targetDate}
+                onChange={(e) => setTargetDate(e.target.value)}
+                className="rounded-xl border px-2.5 py-1 text-xs font-bold"
+                style={{ backgroundColor: 'var(--surface-2)', borderColor: 'var(--border)' }}
+              />
+            </label>
+          )}
+
+          <label className="flex items-center gap-1.5 text-xs font-semibold">
+            <Clock className="h-3.5 w-3.5 opacity-60" />
+            <span style={{ color: 'var(--text-muted)' }}>Reminder:</span>
+            <input
+              type="time"
+              value={reminderTime}
+              onChange={(e) => setReminderTime(e.target.value)}
+              className="rounded-xl border px-2 py-1 text-xs font-bold"
+              style={{ backgroundColor: 'var(--surface-2)', borderColor: 'var(--border)' }}
+            />
+          </label>
+        </div>
+
+        {/* Duration & Flavor */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {/* Duration Pills */}
           <div className="flex items-center gap-1">
             {SIZES.map((sz) => {
               const active = minutes === sz;
@@ -170,7 +523,6 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
             })}
           </div>
 
-          {/* Flavor Pills */}
           <div className="flex flex-wrap items-center gap-1">
             {FLAVORS.map((fl) => {
               const meta = FLAVOR_META[fl];
@@ -204,7 +556,7 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
         >
           <p className="inline-flex items-center gap-1.5 text-xs font-bold">
             <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-            Quick-add common daily routines:
+            Quick-add starter routines & reminders:
           </p>
           <div className="flex flex-wrap gap-2">
             {STARTER_ROUTINES.map((item) => {
@@ -219,7 +571,9 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
                 >
                   <span>{meta.emoji}</span>
                   <span>{item.title}</span>
-                  <span style={{ color: 'var(--text-muted)' }}>({item.minutes}m)</span>
+                  <span style={{ color: 'var(--text-muted)' }}>
+                    ({item.minutes}m • {item.recurrence})
+                  </span>
                   <Plus className="h-3 w-3 opacity-70" />
                 </button>
               );
@@ -228,12 +582,13 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
         </div>
       )}
 
-      {/* Routines List */}
+      {/* Routines & Scheduled Items List */}
       {routines.length > 0 && (
         <div className="space-y-2">
           {routines.map((item) => {
             const meta = FLAVOR_META[item.flavor];
             const inToday = todayRoutineIds.has(item.id);
+            const scheduleLabel = formatRecurrenceLabel(item);
             return (
               <div
                 key={item.id}
@@ -250,16 +605,25 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
                     {meta.emoji}
                   </span>
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold">{item.title}</p>
+                    <p className="break-words text-sm font-semibold">{item.title}</p>
                     <div
-                      className="flex items-center gap-2 text-[11px]"
+                      className="flex flex-wrap items-center gap-1.5 text-[11px]"
                       style={{ color: 'var(--text-muted)' }}
                     >
                       <span>{BLOCK_SIZE_META[item.minutes].label}</span>
                       <span>•</span>
                       <span>{meta.label}</span>
                       <span>•</span>
-                      <span>{item.enabled ? 'Auto-daily' : 'Paused'}</span>
+                      <span className="font-semibold">{scheduleLabel}</span>
+                      {item.reminderTime && (
+                        <>
+                          <span>•</span>
+                          <span className="inline-flex items-center gap-0.5">
+                            <Bell className="h-3 w-3" /> {item.reminderTime}
+                          </span>
+                        </>
+                      )}
+                      {!item.enabled && <span>(Paused)</span>}
                     </div>
                   </div>
                 </div>
@@ -290,7 +654,7 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
                     onClick={() => onToggleRoutine(item.id)}
                     className="inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition hover:opacity-80"
                     style={{ backgroundColor: 'var(--surface-2)', borderColor: 'var(--border)' }}
-                    title={item.enabled ? 'Pause daily auto-add' : 'Resume daily auto-add'}
+                    title={item.enabled ? 'Pause schedule' : 'Resume schedule'}
                   >
                     {item.enabled ? (
                       <>
@@ -308,9 +672,9 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onDeleteRoutine(item.id)}
-                    className="flex h-8 w-8 items-center justify-center rounded-xl border transition hover:text-rose-500"
+                    className="flex h-8 w-8 items-center justify-center rounded-xl border text-rose-500 transition hover:bg-rose-500/10"
                     style={{ backgroundColor: 'var(--surface-2)', borderColor: 'var(--border)' }}
-                    title="Delete routine"
+                    title="Delete schedule"
                     aria-label={`Delete ${item.title}`}
                   >
                     <Trash2 className="h-3.5 w-3.5" />

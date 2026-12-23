@@ -29,6 +29,8 @@ export interface BentoBlock {
   routineId?: string;
 }
 
+export type RoutineRecurrence = 'daily' | 'weekly' | 'monthly' | 'yearly' | 'once';
+
 export interface RoutineItem {
   id: string;
   title: string;
@@ -36,6 +38,11 @@ export interface RoutineItem {
   flavor: BlockFlavor;
   enabled: boolean;
   createdAt: number;
+  recurrence?: RoutineRecurrence; // defaults to 'daily'
+  weekdays?: number[]; // 0 (Sun) - 6 (Sat) for 'weekly'
+  dayOfMonth?: number; // 1 - 31 for 'monthly'
+  targetDate?: string; // YYYY-MM-DD for 'once' or 'yearly' (uses MM-DD)
+  reminderTime?: string; // optional HH:MM (24h)
 }
 
 export interface DayBox {

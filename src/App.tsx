@@ -14,6 +14,7 @@ import { ProModal } from './components/ProModal';
 import { AuthModal } from './components/AuthModal';
 import { ShrinkCapacityModal, TemplateConfirmModal } from './components/ConfirmModal';
 import { useCloudSync } from './hooks/useCloudSync';
+import { doesRoutineMatchDate } from './utils/schedule';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -64,6 +65,38 @@ export function App() {
     window.addEventListener('beforeinstallprompt', handler);
     return () => window.removeEventListener('beforeinstallprompt', handler);
   }, []);
+
+  // Check scheduled reminder times once every 30s while app is open
+  useEffect(() => {
+    const checkReminders = () => {
+      const now = new Date();
+      const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      for (const r of store.routines) {
+        if (!r.reminderTime || r.reminderTime !== hhmm) continue;
+        if (!doesRoutineMatchDate(r, store.todayKey)) continue;
+        const firedKey = `daybento_rem_${store.todayKey}_${r.id}_${hhmm}`;
+        try {
+          if (localStorage.getItem(firedKey)) continue;
+          localStorage.setItem(firedKey, '1');
+        } catch {
+          // ignore
+        }
+        showToast(`⏰ Reminder: ${r.title} (${r.minutes}m)`);
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          try {
+            new Notification('DayBento Reminder', {
+              body: `${r.title} (${r.minutes}m)`,
+            });
+          } catch {
+            // ignore on unsupported environments
+          }
+        }
+      }
+    };
+    checkReminders();
+    const id = window.setInterval(checkReminders, 30_000);
+    return () => window.clearInterval(id);
+  }, [store.routines, store.todayKey]);
 
   const triggerShake = () => {
     setOverflowShake(true);

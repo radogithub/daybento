@@ -17,6 +17,7 @@ import {
 } from '../types/bento';
 import { loadSnapshot, requestPersistentStorage, saveSnapshot } from './db';
 import { getTodayKey, getWeekKey, toDateKey } from '../utils/time';
+import { doesRoutineMatchDate } from '../utils/schedule';
 import { soundEngine } from '../utils/sound';
 import { burstConfetti } from '../utils/confetti';
 
@@ -161,7 +162,7 @@ function performRollover(state: BentoStateSnapshot): BentoStateSnapshot {
     let usedMinutes = todayBox.blocks.reduce((sum, b) => sum + b.minutes, 0);
     const addedBlocks: BentoBlock[] = [];
     for (const r of routines) {
-      if (!r.enabled || existingRoutineIds.has(r.id)) continue;
+      if (!doesRoutineMatchDate(r, today) || existingRoutineIds.has(r.id)) continue;
       if (usedMinutes + r.minutes <= todayBox.capacityMinutes) {
         addedBlocks.push({
           id: uid(),
@@ -1154,15 +1155,19 @@ export function useBentoStore() {
     rawSetState(performRollover(snapshot));
   }, []);
 
-  // Daily Routines
+  // Daily & Scheduled Routines / Reminders
   const addRoutine = useCallback(
     (
       title: string,
       minutes: BlockSize,
-      flavor: BlockFlavor
-    ): { ok: boolean; packedToday: boolean } => {
+      flavor: BlockFlavor,
+      schedule?: Pick<
+        RoutineItem,
+        'recurrence' | 'weekdays' | 'dayOfMonth' | 'targetDate' | 'reminderTime'
+      >
+    ): { ok: boolean; packedToday: boolean; scheduledForLater: boolean } => {
       const clean = title.trim();
-      if (!clean) return { ok: false, packedToday: false };
+      if (!clean) return { ok: false, packedToday: false, scheduledForLater: false };
 
       const routine: RoutineItem = {
         id: uid(),
@@ -1171,12 +1176,18 @@ export function useBentoStore() {
         flavor,
         enabled: true,
         createdAt: Date.now(),
+        recurrence: schedule?.recurrence ?? 'daily',
+        weekdays: schedule?.weekdays,
+        dayOfMonth: schedule?.dayOfMonth,
+        targetDate: schedule?.targetDate,
+        reminderTime: schedule?.reminderTime,
       };
 
+      const matchesToday = doesRoutineMatchDate(routine, todayKey);
       const curDay = stateRef.current.days[todayKey];
       const cap = curDay?.capacityMinutes ?? stateRef.current.settings.defaultCapacity;
       const used = (curDay?.blocks ?? []).reduce((s, b) => s + b.minutes, 0);
-      const canPackToday = used + minutes <= cap;
+      const canPackToday = matchesToday && used + minutes <= cap;
 
       if (canPackToday) soundEngine.playPack();
       else soundEngine.playTap();
@@ -1189,7 +1200,7 @@ export function useBentoStore() {
           routinesApplied: true,
         };
         const dayUsed = day.blocks.reduce((s, b) => s + b.minutes, 0);
-        const fits = dayUsed + minutes <= day.capacityMinutes;
+        const fits = matchesToday && dayUsed + minutes <= day.capacityMinutes;
         const nextBlocks = fits
           ? [
               ...day.blocks,
@@ -1220,7 +1231,7 @@ export function useBentoStore() {
         };
       });
 
-      return { ok: true, packedToday: canPackToday };
+      return { ok: true, packedToday: canPackToday, scheduledForLater: !matchesToday };
     },
     [todayKey]
   );
