@@ -11,6 +11,7 @@ import {
   Clock,
   GripVertical,
   PauseCircle,
+  Pencil,
   PlayCircle,
   Plus,
   Repeat,
@@ -47,6 +48,22 @@ interface RoutinesViewProps {
     >
   ) => { ok: boolean; packedToday: boolean; scheduledForLater: boolean };
   onToggleRoutine: (id: string) => void;
+  onUpdateRoutine: (
+    id: string,
+    patch: Partial<
+      Pick<
+        RoutineItem,
+        | 'title'
+        | 'minutes'
+        | 'flavor'
+        | 'recurrence'
+        | 'weekdays'
+        | 'dayOfMonth'
+        | 'targetDate'
+        | 'reminderTime'
+      >
+    >
+  ) => void;
   onDeleteRoutine: (id: string) => void;
   onPackToToday: (id: string) => { ok: boolean; reason?: 'full' };
   onMoveRoutineStep: (id: string, delta: -1 | 1) => void;
@@ -83,6 +100,7 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
   todayRoutineIds,
   onAddRoutine,
   onToggleRoutine,
+  onUpdateRoutine,
   onDeleteRoutine,
   onPackToToday,
   onMoveRoutineStep,
@@ -93,6 +111,15 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
   const [ty, tm, td] = todayKey.split('-').map(Number);
 
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editMinutes, setEditMinutes] = useState<BlockSize>(30);
+  const [editFlavor, setEditFlavor] = useState<BlockFlavor>('deep');
+  const [editRecurrence, setEditRecurrence] = useState<RoutineRecurrence>('daily');
+  const [editWeekdays, setEditWeekdays] = useState<number[]>([0]);
+  const [editDayOfMonth, setEditDayOfMonth] = useState<number>(1);
+  const [editTargetDate, setEditTargetDate] = useState<string>(todayKey);
+  const [editReminderTime, setEditReminderTime] = useState<string>('');
   const [viewYear, setViewYear] = useState(ty);
   const [viewMonth, setViewMonth] = useState(tm - 1);
   const [selectedDate, setSelectedDate] = useState(todayKey);
@@ -189,6 +216,35 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
     setWeekdays((prev) =>
       prev.includes(dow) ? (prev.length > 1 ? prev.filter((d) => d !== dow) : prev) : [...prev, dow]
     );
+  };
+
+  const startEditing = (item: RoutineItem) => {
+    setEditingId(item.id);
+    setEditTitle(item.title);
+    setEditMinutes(item.minutes);
+    setEditFlavor(item.flavor);
+    setEditRecurrence(item.recurrence ?? 'daily');
+    setEditWeekdays(item.weekdays && item.weekdays.length > 0 ? item.weekdays : [new Date().getDay()]);
+    setEditDayOfMonth(item.dayOfMonth ?? (td || 1));
+    setEditTargetDate(item.targetDate ?? todayKey);
+    setEditReminderTime(item.reminderTime ?? '');
+  };
+
+  const saveEditing = (id: string) => {
+    if (!editTitle.trim()) return;
+    onUpdateRoutine(id, {
+      title: editTitle.trim(),
+      minutes: editMinutes,
+      flavor: editFlavor,
+      recurrence: editRecurrence,
+      weekdays: editRecurrence === 'weekly' ? editWeekdays : undefined,
+      dayOfMonth: editRecurrence === 'monthly' ? editDayOfMonth : undefined,
+      targetDate:
+        editRecurrence === 'once' || editRecurrence === 'yearly' ? editTargetDate : undefined,
+      reminderTime: editReminderTime || undefined,
+    });
+    setEditingId(null);
+    onNotify('Routine updated!');
   };
 
   const requestNotifications = async () => {
@@ -600,6 +656,197 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
             const meta = FLAVOR_META[item.flavor];
             const inToday = todayRoutineIds.has(item.id);
             const scheduleLabel = formatRecurrenceLabel(item);
+            const isEditing = editingId === item.id;
+
+            if (isEditing) {
+              return (
+                <div
+                  key={item.id}
+                  className="rounded-2xl border p-3.5 shadow-sm space-y-3"
+                  style={{ backgroundColor: 'var(--surface)', borderColor: meta.color }}
+                >
+                  <input
+                    type="text"
+                    value={editTitle}
+                    onChange={(e) => setEditTitle(e.target.value)}
+                    maxLength={120}
+                    autoFocus
+                    className="w-full rounded-xl border px-3 py-2 text-sm font-semibold outline-none"
+                    style={{ backgroundColor: 'var(--surface-2)', borderColor: 'var(--border)' }}
+                  />
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {RECURRENCE_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setEditRecurrence(opt.id)}
+                        className="rounded-xl border px-2.5 py-1 text-xs font-bold"
+                        style={{
+                          backgroundColor:
+                            editRecurrence === opt.id ? 'var(--accent)' : 'var(--surface-2)',
+                          color:
+                            editRecurrence === opt.id ? 'var(--accent-text)' : 'var(--text-muted)',
+                          borderColor:
+                            editRecurrence === opt.id ? 'var(--accent)' : 'var(--border)',
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    {editRecurrence === 'weekly' && (
+                      <div className="flex flex-wrap gap-1">
+                        {WEEKDAY_SHORT.map((lbl, dIdx) => {
+                          const active = editWeekdays.includes(dIdx);
+                          return (
+                            <button
+                              key={lbl}
+                              type="button"
+                              onClick={() =>
+                                setEditWeekdays((prev) =>
+                                  prev.includes(dIdx)
+                                    ? prev.length > 1
+                                      ? prev.filter((d) => d !== dIdx)
+                                      : prev
+                                    : [...prev, dIdx]
+                                )
+                              }
+                              className="rounded-lg border px-2 py-1 text-[11px] font-bold"
+                              style={{
+                                backgroundColor: active ? 'var(--accent)' : 'var(--surface-2)',
+                                color: active ? 'var(--accent-text)' : 'var(--text-muted)',
+                                borderColor: active ? 'var(--accent)' : 'var(--border)',
+                              }}
+                            >
+                              {lbl}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {editRecurrence === 'monthly' && (
+                      <label className="flex items-center gap-2 text-xs font-semibold">
+                        <span style={{ color: 'var(--text-muted)' }}>Day:</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={31}
+                          value={editDayOfMonth}
+                          onChange={(e) =>
+                            setEditDayOfMonth(
+                              Math.min(31, Math.max(1, Number(e.target.value) || 1))
+                            )
+                          }
+                          className="w-16 rounded-xl border px-2 py-1 text-xs font-bold"
+                          style={{
+                            backgroundColor: 'var(--surface-2)',
+                            borderColor: 'var(--border)',
+                          }}
+                        />
+                      </label>
+                    )}
+
+                    {(editRecurrence === 'once' || editRecurrence === 'yearly') && (
+                      <input
+                        type="date"
+                        value={editTargetDate}
+                        onChange={(e) => setEditTargetDate(e.target.value)}
+                        className="rounded-xl border px-2.5 py-1 text-xs font-bold"
+                        style={{
+                          backgroundColor: 'var(--surface-2)',
+                          borderColor: 'var(--border)',
+                        }}
+                      />
+                    )}
+
+                    <label className="flex items-center gap-1.5 text-xs font-semibold">
+                      <Clock className="h-3.5 w-3.5 opacity-60" />
+                      <input
+                        type="time"
+                        value={editReminderTime}
+                        onChange={(e) => setEditReminderTime(e.target.value)}
+                        className="rounded-xl border px-2 py-1 text-xs font-bold"
+                        style={{
+                          backgroundColor: 'var(--surface-2)',
+                          borderColor: 'var(--border)',
+                        }}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1">
+                      {SIZES.map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          onClick={() => setEditMinutes(sz)}
+                          className="rounded-xl border px-2.5 py-1 text-xs font-bold"
+                          style={{
+                            backgroundColor:
+                              editMinutes === sz ? 'var(--accent)' : 'var(--surface-2)',
+                            color:
+                              editMinutes === sz ? 'var(--accent-text)' : 'var(--text-muted)',
+                            borderColor:
+                              editMinutes === sz ? 'var(--accent)' : 'var(--border)',
+                          }}
+                        >
+                          {BLOCK_SIZE_META[sz].label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1">
+                      {FLAVORS.map((fl) => {
+                        const fm = FLAVOR_META[fl];
+                        const active = editFlavor === fl;
+                        return (
+                          <button
+                            key={fl}
+                            type="button"
+                            onClick={() => setEditFlavor(fl)}
+                            className="inline-flex items-center gap-1 rounded-xl border px-2 py-1 text-xs font-semibold"
+                            style={{
+                              backgroundColor: active ? fm.softBg : 'var(--surface-2)',
+                              borderColor: active ? fm.color : 'var(--border)',
+                              color: active ? fm.color : 'var(--text-muted)',
+                            }}
+                          >
+                            <span>{fm.emoji}</span>
+                            <span className="hidden sm:inline">{fm.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingId(null)}
+                      className="rounded-xl border px-3 py-1.5 text-xs font-bold"
+                      style={{ borderColor: 'var(--border)' }}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!editTitle.trim()}
+                      onClick={() => saveEditing(item.id)}
+                      className="rounded-xl px-4 py-1.5 text-xs font-bold disabled:opacity-40"
+                      style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-text)' }}
+                    >
+                      Save Changes
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+
             return (
               <div
                 key={item.id}
@@ -703,6 +950,17 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
                       Pack Today
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={() => startEditing(item)}
+                    className="flex h-8 w-8 items-center justify-center rounded-xl border transition hover:opacity-80"
+                    style={{ backgroundColor: 'var(--surface-2)', borderColor: 'var(--border)' }}
+                    title="Edit routine"
+                    aria-label={`Edit ${item.title}`}
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
 
                   <button
                     type="button"

@@ -275,6 +275,7 @@ export function App() {
             }
             onAddRoutine={store.addRoutine}
             onToggleRoutine={store.toggleRoutine}
+            onUpdateRoutine={store.updateRoutine}
             onDeleteRoutine={store.deleteRoutine}
             onMoveRoutineStep={store.moveRoutineStep}
             onReorderRoutines={store.reorderRoutines}

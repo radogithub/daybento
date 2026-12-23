@@ -1246,6 +1246,67 @@ export function useBentoStore() {
     }));
   }, []);
 
+  const updateRoutine = useCallback(
+    (
+      routineId: string,
+      patch: Partial<
+        Pick<
+          RoutineItem,
+          | 'title'
+          | 'minutes'
+          | 'flavor'
+          | 'recurrence'
+          | 'weekdays'
+          | 'dayOfMonth'
+          | 'targetDate'
+          | 'reminderTime'
+        >
+      >
+    ) => {
+      soundEngine.playTap();
+      setState((prev) => {
+        const nextRoutines = (prev.routines ?? []).map((r) =>
+          r.id === routineId
+            ? {
+                ...r,
+                ...patch,
+                title: patch.title !== undefined ? patch.title.trim() || r.title : r.title,
+              }
+            : r
+        );
+        const day = prev.days[todayKey];
+        if (!day) return { ...prev, routines: nextRoutines };
+
+        const nextBlocks = day.blocks.map((b) => {
+          if (b.routineId !== routineId || b.sealed) return b;
+          const nextTitle =
+            patch.title !== undefined ? patch.title.trim() || b.title : b.title;
+          const nextFlavor = patch.flavor ?? b.flavor;
+          let nextMinutes = b.minutes;
+          if (patch.minutes !== undefined && patch.minutes !== b.minutes) {
+            const otherUsed = day.blocks
+              .filter((x) => x.id !== b.id)
+              .reduce((s, x) => s + x.minutes, 0);
+            if (otherUsed + patch.minutes <= day.capacityMinutes) {
+              nextMinutes = patch.minutes;
+            }
+          }
+          return { ...b, title: nextTitle, flavor: nextFlavor, minutes: nextMinutes };
+        });
+
+        return {
+          ...prev,
+          routines: nextRoutines,
+          days: {
+            ...prev.days,
+            [todayKey]: { ...day, blocks: nextBlocks },
+          },
+        };
+      });
+    },
+    [todayKey]
+  );
+
   const deleteRoutine = useCallback((routineId: string) => {
     soundEngine.playTap();
     const prevSnap = stateRef.current;
@@ -1433,6 +1494,7 @@ export function useBentoStore() {
     applyRemoteSnapshot,
     addRoutine,
     toggleRoutine,
+    updateRoutine,
     deleteRoutine,
     packRoutineToToday,
     reorderRoutines,
