@@ -276,6 +276,8 @@ export function App() {
             onAddRoutine={store.addRoutine}
             onToggleRoutine={store.toggleRoutine}
             onDeleteRoutine={store.deleteRoutine}
+            onMoveRoutineStep={store.moveRoutineStep}
+            onReorderRoutines={store.reorderRoutines}
             onPackToToday={(id) => {
               const res = store.packRoutineToToday(id);
               if (!res.ok && res.reason === 'full') triggerShake();

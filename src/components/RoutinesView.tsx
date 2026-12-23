@@ -1,12 +1,15 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
   Bell,
   Calendar as CalendarIcon,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
+  GripVertical,
   PauseCircle,
   PlayCircle,
   Plus,
@@ -46,6 +49,8 @@ interface RoutinesViewProps {
   onToggleRoutine: (id: string) => void;
   onDeleteRoutine: (id: string) => void;
   onPackToToday: (id: string) => { ok: boolean; reason?: 'full' };
+  onMoveRoutineStep: (id: string, delta: -1 | 1) => void;
+  onReorderRoutines: (fromId: string, toId: string) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -80,11 +85,14 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
   onToggleRoutine,
   onDeleteRoutine,
   onPackToToday,
+  onMoveRoutineStep,
+  onReorderRoutines,
   onNotify,
 }) => {
   const todayKey = getTodayKey();
   const [ty, tm, td] = todayKey.split('-').map(Number);
 
+  const [draggingId, setDraggingId] = useState<string | null>(null);
   const [viewYear, setViewYear] = useState(ty);
   const [viewMonth, setViewMonth] = useState(tm - 1);
   const [selectedDate, setSelectedDate] = useState(todayKey);
@@ -585,19 +593,43 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
       {/* Routines & Scheduled Items List */}
       {routines.length > 0 && (
         <div className="space-y-2">
-          {routines.map((item) => {
+          <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            Sequence order: routines auto-pack into Today’s Bento from top to bottom (#1 → #{routines.length}).
+          </p>
+          {routines.map((item, idx) => {
             const meta = FLAVOR_META[item.flavor];
             const inToday = todayRoutineIds.has(item.id);
             const scheduleLabel = formatRecurrenceLabel(item);
             return (
               <div
                 key={item.id}
+                draggable
+                onDragStart={() => setDraggingId(item.id)}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => {
+                  if (draggingId) {
+                    onReorderRoutines(draggingId, item.id);
+                    setDraggingId(null);
+                  }
+                }}
                 className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border p-3 shadow-sm transition ${
                   item.enabled ? '' : 'opacity-60'
                 }`}
                 style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
               >
-                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <span
+                    className="hidden sm:inline-flex cursor-grab p-0.5 opacity-35 hover:opacity-80 active:cursor-grabbing"
+                    title="Drag to reorder"
+                  >
+                    <GripVertical className="h-4 w-4" />
+                  </span>
+                  <span
+                    className="text-[11px] font-extrabold tabular-nums w-5 text-center shrink-0"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    #{idx + 1}
+                  </span>
                   <span
                     className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-sm"
                     style={{ backgroundColor: meta.softBg }}
@@ -629,6 +661,29 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
                 </div>
 
                 <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={idx === 0}
+                    onClick={() => onMoveRoutineStep(item.id, -1)}
+                    className="flex h-8 w-8 items-center justify-center rounded-xl border transition disabled:opacity-30 hover:opacity-80"
+                    style={{ backgroundColor: 'var(--surface-2)', borderColor: 'var(--border)' }}
+                    title="Move earlier in sequence"
+                    aria-label={`Move ${item.title} earlier`}
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={idx === routines.length - 1}
+                    onClick={() => onMoveRoutineStep(item.id, 1)}
+                    className="flex h-8 w-8 items-center justify-center rounded-xl border transition disabled:opacity-30 hover:opacity-80"
+                    style={{ backgroundColor: 'var(--surface-2)', borderColor: 'var(--border)' }}
+                    title="Move later in sequence"
+                    aria-label={`Move ${item.title} later`}
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  </button>
+
                   {inToday ? (
                     <span
                       className="inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-400"

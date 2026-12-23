@@ -1312,6 +1312,34 @@ export function useBentoStore() {
     [todayKey]
   );
 
+  const reorderRoutines = useCallback((fromId: string, toId: string) => {
+    if (fromId === toId) return;
+    soundEngine.playTap();
+    setState((prev) => {
+      const list = prev.routines ?? [];
+      const fromIdx = list.findIndex((r) => r.id === fromId);
+      const toIdx = list.findIndex((r) => r.id === toId);
+      if (fromIdx === -1 || toIdx === -1) return prev;
+      const next = [...list];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      return { ...prev, routines: next };
+    });
+  }, []);
+
+  const moveRoutineStep = useCallback((routineId: string, delta: -1 | 1) => {
+    soundEngine.playTap();
+    setState((prev) => {
+      const list = prev.routines ?? [];
+      const idx = list.findIndex((r) => r.id === routineId);
+      const targetIdx = idx + delta;
+      if (idx === -1 || targetIdx < 0 || targetIdx >= list.length) return prev;
+      const next = [...list];
+      [next[idx], next[targetIdx]] = [next[targetIdx], next[idx]];
+      return { ...prev, routines: next };
+    });
+  }, []);
+
   // Midday Re-pack: keep sealed blocks, move unsealed blocks to Tomorrow's Pantry
   const repackDay = useCallback(() => {
     const prevSnap = stateRef.current;
@@ -1407,6 +1435,8 @@ export function useBentoStore() {
     toggleRoutine,
     deleteRoutine,
     packRoutineToToday,
+    reorderRoutines,
+    moveRoutineStep,
     repackDay,
     resetAllLocalData,
   };
