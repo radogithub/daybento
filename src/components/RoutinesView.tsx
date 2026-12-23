@@ -426,12 +426,12 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
                 {selectedDateRoutines.map((r) => (
                   <span
                     key={r.id}
-                    className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold"
+                    className="inline-flex max-w-full items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold"
                     style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
                   >
-                    <span>{FLAVOR_META[r.flavor].emoji}</span>
-                    <span>{r.title}</span>
-                    <span style={{ color: 'var(--text-muted)' }}>
+                    <span className="shrink-0">{FLAVOR_META[r.flavor].emoji}</span>
+                    <span className="truncate">{r.title}</span>
+                    <span className="shrink-0" style={{ color: 'var(--text-muted)' }}>
                       {r.minutes}m{r.reminderTime ? ` • ${r.reminderTime}` : ''}
                     </span>
                   </span>
@@ -545,20 +545,20 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
                 type="date"
                 value={targetDate}
                 onChange={(e) => setTargetDate(e.target.value)}
-                className="rounded-xl border px-2.5 py-1 text-xs font-bold"
+                className="min-w-0 max-w-full rounded-xl border px-2.5 py-1 text-xs font-bold"
                 style={{ backgroundColor: 'var(--surface-2)', borderColor: 'var(--border)' }}
               />
             </label>
           )}
 
           <label className="flex items-center gap-1.5 text-xs font-semibold">
-            <Clock className="h-3.5 w-3.5 opacity-60" />
+            <Clock className="h-3.5 w-3.5 shrink-0 opacity-60" />
             <span style={{ color: 'var(--text-muted)' }}>Reminder:</span>
             <input
               type="time"
               value={reminderTime}
               onChange={(e) => setReminderTime(e.target.value)}
-              className="rounded-xl border px-2 py-1 text-xs font-bold"
+              className="min-w-0 max-w-full rounded-xl border px-2 py-1 text-xs font-bold"
               style={{ backgroundColor: 'var(--surface-2)', borderColor: 'var(--border)' }}
             />
           </label>
@@ -859,7 +859,7 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
                     setDraggingId(null);
                   }
                 }}
-                className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border p-3 shadow-sm transition ${
+                className={`flex flex-col gap-2.5 rounded-2xl border p-3 shadow-sm transition sm:flex-row sm:items-center sm:justify-between ${
                   item.enabled ? '' : 'opacity-60'
                 }`}
                 style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
@@ -907,7 +907,7 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     disabled={idx === 0}

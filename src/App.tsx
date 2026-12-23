@@ -119,7 +119,7 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen flex flex-col overflow-x-hidden">
       <Header
         dateKey={store.todayKey}
         capacityMinutes={store.todayBox.capacityMinutes}
